@@ -123,7 +123,10 @@ context:
 - `npm run build` -- expected: Next.js production build compiles `/admin`, `/admin/staff`, and `/admin/slots` cleanly
 
 **Manual checks (when connected to Supabase):**
-- Sign in as `admin@clinic.local`, open `/admin/staff`, promote a patient to `doctor` (or `pharmacy`/`lab`), then sign in as that user and confirm redirect to their new portal.
+- [x] Applied `supabase/migrations/0005_review_patches.sql` to project `qpaglrpaalgfcfjqvlwi` on 2026-12-02 via the Management API. Pre-check found 0 overlapping slots; `slots_no_overlap_doctor` added and validated, `btree_gist` enabled.
+- [x] Verified `guard_last_active_admin` end to end after seeding: deactivating and demoting the sole active admin both raise `23514` ("At least one active admin must remain"), and the admin row was unchanged afterwards. Both probes ran inside rolled-back transactions.
+- [ ] Still to prove: `slots_no_overlap_doctor` catching a race the `BEFORE` trigger cannot see (requires temporarily disabling `trg_guard_slot_status_update`).
+- [ ] Sign in as `admin@clinic.local`, open `/admin/staff`, promote a patient to `doctor` (or `pharmacy`/`lab`), then sign in as that user and confirm redirect to their new portal.
 - Open `/admin/slots`, generate 30-minute slots for a seeded doctor, toggle one slot to `blocked` and back to `available`, and delete an unbooked slot.
 
 ## Code Review
