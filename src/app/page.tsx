@@ -59,6 +59,7 @@ export default function HomePage() {
           <span>Authentication &amp; role portals arrive in the next story.</span>
           <Link
             href="/api/health"
+            prefetch={false}
             className="font-medium text-teal-700 underline underline-offset-4 hover:text-teal-800"
           >
             Check /api/health

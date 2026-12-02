@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { User } from "@supabase/supabase-js";
 import { createAdminClient } from "../src/lib/supabase/admin";
 import type { UserRole } from "../src/lib/types/domain";
@@ -11,7 +12,7 @@ interface DemoAccount {
   specialty: string | null;
 }
 
-const DEMO_ACCOUNTS: readonly DemoAccount[] = [
+export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   {
     email: "admin@clinic.local",
     fullName: "Clinic Admin",
@@ -50,8 +51,9 @@ const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   },
 ];
 
-function loadEnvLocalIfPresent(): void {
-  const envPath = path.resolve(process.cwd(), ".env.local");
+export function loadEnvLocalIfPresent(
+  envPath = path.resolve(process.cwd(), ".env.local"),
+): void {
   if (!existsSync(envPath)) {
     return;
   }
@@ -78,7 +80,7 @@ function loadEnvLocalIfPresent(): void {
       value = value.slice(1, -1);
     }
 
-    if (!(key in process.env)) {
+    if (!process.env[key]) {
       process.env[key] = value;
     }
   }
@@ -116,9 +118,10 @@ async function listAllAuthUsers(
   return usersByEmail;
 }
 
-function buildSampleSlotWindows(
+export function buildSampleSlotWindows(
   doctorId: string,
   createdBy: string,
+  referenceDate = new Date(),
 ): Array<{
   doctor_id: string;
   starts_at: string;
@@ -127,11 +130,10 @@ function buildSampleSlotWindows(
   notes: string;
   created_by: string;
 }> {
-  const now = new Date();
   const baseUtcDay = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
+    referenceDate.getUTCFullYear(),
+    referenceDate.getUTCMonth(),
+    referenceDate.getUTCDate() + 1,
     9,
     0,
     0,
@@ -169,7 +171,8 @@ async function main() {
     process.exit(1);
   }
 
-  const demoPassword = process.env.SEED_DEMO_PASSWORD || "ClinicPass123!";
+  const explicitPassword = process.env.SEED_DEMO_PASSWORD?.trim();
+  const demoPassword = explicitPassword || "ClinicPass123!";
   const existingUsers = await listAllAuthUsers(supabase);
 
   const accountIds = new Map<string, string>();
@@ -199,6 +202,17 @@ async function main() {
       userId = data.user.id;
       console.log(`[seed] Created auth user: ${account.email}`);
     } else {
+      if (explicitPassword) {
+        const { error: updateErr } = await supabase.auth.admin.updateUserById(
+          userId,
+          { password: explicitPassword },
+        );
+        if (updateErr) {
+          throw new Error(
+            `Failed to sync password for ${account.email}: ${updateErr.message}`,
+          );
+        }
+      }
       console.log(`[seed] Reusing auth user: ${account.email}`);
     }
 
@@ -233,26 +247,54 @@ async function main() {
     throw new Error("Admin account ID was not resolved during seed.");
   }
 
-  const slotRows = doctorIds.flatMap((doctorId) =>
-    buildSampleSlotWindows(doctorId, adminId),
-  );
+  const nowIso = new Date().toISOString();
+  const slotRows: ReturnType<typeof buildSampleSlotWindows> = [];
 
-  const { error: slotsError } = await supabase.from("slots").upsert(slotRows, {
-    onConflict: "doctor_id,starts_at,ends_at",
-    ignoreDuplicates: true,
-  });
+  for (const doctorId of doctorIds) {
+    const { count, error: countError } = await supabase
+      .from("slots")
+      .select("id", { count: "exact", head: true })
+      .eq("doctor_id", doctorId)
+      .eq("status", "available")
+      .gt("starts_at", nowIso);
 
-  if (slotsError) {
-    throw new Error(`Failed to seed sample slots: ${slotsError.message}`);
+    if (countError) {
+      throw new Error(
+        `Failed checking existing slots for doctor ${doctorId}: ${countError.message}`,
+      );
+    }
+
+    if ((count ?? 0) < 3) {
+      slotRows.push(...buildSampleSlotWindows(doctorId, adminId));
+    }
+  }
+
+  if (slotRows.length > 0) {
+    const { error: slotsError } = await supabase.from("slots").upsert(slotRows, {
+      onConflict: "doctor_id,starts_at,ends_at",
+      ignoreDuplicates: true,
+    });
+
+    if (slotsError) {
+      throw new Error(`Failed to seed sample slots: ${slotsError.message}`);
+    }
   }
 
   console.log(
-    `[seed] Seeded ${accountIds.size} accounts across 5 roles (${doctorIds.length} doctors) and ensured ${slotRows.length} sample slots.`,
+    `[seed] Seeded ${accountIds.size} accounts across 5 roles (${doctorIds.length} doctors); inserted ${slotRows.length} sample slots.`,
   );
 }
 
-main().catch((err) => {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`[seed] Failed: ${message}`);
-  process.exit(1);
-});
+const entryArg = typeof process !== "undefined" ? process.argv[1] : undefined;
+const isEntryScript =
+  typeof entryArg === "string" &&
+  entryArg.length > 0 &&
+  import.meta.url === pathToFileURL(path.resolve(entryArg)).href;
+
+if (isEntryScript) {
+  main().catch((err) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[seed] Failed: ${message}`);
+    process.exit(1);
+  });
+}

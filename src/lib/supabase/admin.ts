@@ -1,5 +1,6 @@
+import "server-only";
 import { createClient } from "@supabase/supabase-js";
-import { getServiceRoleEnv } from "@/lib/env";
+import { getServiceRoleEnv } from "@/lib/env.server";
 
 if (typeof window !== "undefined") {
   throw new Error(

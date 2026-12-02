@@ -151,14 +151,35 @@ export const appointmentSchema = z.object({
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 
+export const MAX_CLINIC_FILE_BYTES = 10 * 1024 * 1024;
+
+export const ALLOWED_CLINIC_MIME_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+] as const;
+
+export const clinicFileMimeTypeSchema = z.enum(ALLOWED_CLINIC_MIME_TYPES);
+export type ClinicFileMimeType = z.infer<typeof clinicFileMimeTypeSchema>;
+
 export const appointmentAttachmentSchema = z.object({
   id: z.string().uuid(),
   appointment_id: z.string().uuid(),
   patient_id: z.string().uuid(),
-  storage_path: z.string().min(1),
+  storage_path: z
+    .string()
+    .regex(
+      /^prescriptions\/[0-9a-f-]{36}\/.+/i,
+      "storage_path must be scoped under prescriptions/<appointment_id>/",
+    ),
   file_name: z.string().min(1),
-  mime_type: z.string().min(1),
-  size_bytes: z.number().int().nonnegative(),
+  mime_type: clinicFileMimeTypeSchema,
+  size_bytes: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(MAX_CLINIC_FILE_BYTES, "File exceeds 10 MB limit"),
   uploaded_by: z.string().uuid().nullable(),
   created_at: z.string(),
 });

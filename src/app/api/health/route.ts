@@ -4,6 +4,8 @@ import { getOptionalPublicEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
+const HEALTH_CHECK_TIMEOUT_MS = 5000;
+
 export async function GET() {
   const env = getOptionalPublicEnv();
 
@@ -23,6 +25,13 @@ export async function GET() {
         autoRefreshToken: false,
         persistSession: false,
       },
+      global: {
+        fetch: (input, init) =>
+          fetch(input, {
+            ...init,
+            signal: init?.signal ?? AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_MS),
+          }),
+      },
     });
 
     const { error } = await supabase
@@ -30,12 +39,13 @@ export async function GET() {
       .select("id", { head: true, count: "exact" });
 
     if (error) {
+      console.error("[health] Supabase query failed:", error.message);
       return NextResponse.json(
         {
           ok: false,
           supabaseConfigured: true,
           dbReachable: false,
-          error: error.message,
+          error: "Database health check failed",
         },
         { status: 503 },
       );
@@ -50,15 +60,17 @@ export async function GET() {
       { status: 200 },
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unknown database connectivity error";
+    console.error(
+      "[health] Connectivity check threw:",
+      err instanceof Error ? err.message : String(err),
+    );
 
     return NextResponse.json(
       {
         ok: false,
         supabaseConfigured: true,
         dbReachable: false,
-        error: message,
+        error: "Database health check failed",
       },
       { status: 503 },
     );

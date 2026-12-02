@@ -118,3 +118,28 @@ context:
 
 **Manual checks (HITL when connecting live Supabase):**
 - Copy `.env.example` to `.env.local` with Supabase Cloud project credentials, run `supabase/migrations/0001_init.sql` in Supabase SQL Editor, run `npm run seed`, and verify `GET /api/health` returns `dbReachable: true`.
+
+
+## Code Review
+
+### 2026-12-02
+
+**Code review complete.** 0 `decision-needed`, 13 `patch`, 0 `defer`, 1 rejected.
+
+- [x] [Review][Patch] Missing DB-level state machine enforcement (`AD-6`) across `appointments`, `pharmacy_orders`, `lab_orders` and cancellation trigger mismatch [supabase/migrations/0001_init.sql:391]
+- [x] [Review][Patch] Missing role-scoped column immutability guards on `appointments`, `pharmacy_orders`, and `lab_orders` [supabase/migrations/0001_init.sql:448]
+- [x] [Review][Patch] `slots` and `appointments` role, overlap, booked-slot mutation, and past-slot integrity gaps [supabase/migrations/0001_init.sql:626]
+- [x] [Review][Patch] Inactive (`status = 'inactive'`) patients retain read/delete/storage access [supabase/migrations/0001_init.sql:664]
+- [x] [Review][Patch] `profiles_update_own` lacks immutability guard for `email`, `created_at`, and non-doctor `specialty` [supabase/migrations/0001_init.sql:580]
+- [x] [Review][Patch] `appointment_attachments` and `clinic-files` storage omit `uploaded_by`, `storage_path` prefix, lifecycle status, and Zod size/MIME validation [supabase/migrations/0001_init.sql:737]
+- [x] [Review][Patch] `book_appointment_slot` rejects `service_role` calls when `auth.uid()` is NULL [supabase/migrations/0001_init.sql:289]
+- [x] [Review][Patch] `handle_new_user()` coalesces `NULL` email to `''`, causing unique index collision on second null-email signup [supabase/migrations/0001_init.sql:230]
+- [x] [Review][Patch] Deleting an active appointment row bypasses slot release trigger [supabase/migrations/0001_init.sql:391]
+- [x] [Review][Patch] Missing compile-time `import "server-only"` boundary separating service-role env/admin client from client bundles [src/lib/supabase/admin.ts:1]
+- [x] [Review][Patch] `/api/health` exposes raw `error.message`, lacks timeout, and `<Link href="/api/health">` lacks `prefetch={false}` [src/app/api/health/route.ts:28]
+- [x] [Review][Patch] Empty `pharmacy_orders.items` DB mismatch, day-dependent `seed.ts` slot dates + empty-env check, and missing schema/client unit tests [supabase/seed.ts:81]
+- [x] [Review][Patch] Add missing `/api/health` catch-branch & `admin.ts` browser-guard unit tests plus gated Supabase DB/RLS integration tests [tests/domain-and-migration.test.ts:128]
+
+#### Rejected
+
+- **R9 / F14 (`low`) — Redundant/duplicated SQL migrations (`0002`, `0003` vs `0001`):** Rejected because `0001`–`0003` are already recorded in the live Supabase `schema_migrations` table; deleting or rewriting applied migration files would desync live migration history.
