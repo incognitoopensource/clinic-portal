@@ -3,7 +3,7 @@ title: 'App scaffold, Supabase schema, RLS, private storage and 5-role seed'
 type: feature
 ticket: '1'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'e7c1d64f985a59dcd4be60d535f5f8549fbab81c'
 route: full
 route_source: auto
