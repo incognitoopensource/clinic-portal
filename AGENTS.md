@@ -12,7 +12,10 @@ Small Clinic Appointment, Consultation, Pharmacy & Lab Portal — a 5-role web a
   - Initiative PRD: `_bmad-output/initiative-clinic-portal/prd.md`
   - Architecture Spine: `_bmad-output/initiative-clinic-portal/arch-spine.md`
   - Epics & Sprint Stories: `_bmad-output/initiative-clinic-portal/tickets/`
-- **Application Source:** *(TODO — scaffolded in Epic E01 / Sprint 1 under project root `src/` and `supabase/`)*
+- **Application Source:**
+  - Next.js App Router source: `src/` (`src/app/`, `src/lib/`)
+  - Supabase SQL migrations & demo seed: `supabase/migrations/`, `supabase/seed.ts`
+  - Tests: `tests/`
 
 ## Non-negotiable architectural rules
 
@@ -25,7 +28,7 @@ Small Clinic Appointment, Consultation, Pharmacy & Lab Portal — a 5-role web a
 ## Running and verifying
 
 - **BMAD Ticket Status:** `uv run _bmad/method/scripts/tickets.py status`
-- **Typecheck / Lint / Test / Dev:** *(TODO — update with verified `package.json` scripts after E01 scaffolding: `npm run typecheck`, `npm run lint`, `npm test`, `npm run dev`)*
+- **Typecheck / Lint / Test / Build / Dev / Seed:** `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run dev`, `npm run seed`
 
 ## Workflow rules
 

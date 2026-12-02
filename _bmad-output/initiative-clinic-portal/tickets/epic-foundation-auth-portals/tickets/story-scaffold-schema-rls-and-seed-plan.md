@@ -3,14 +3,15 @@ title: 'App scaffold, Supabase schema, RLS, private storage and 5-role seed'
 type: feature
 ticket: '1'
 created: '2026-12-02'
-status: draft
-baseline_revision: ''
+status: built
+baseline_revision: 'e7c1d64f985a59dcd4be60d535f5f8549fbab81c'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran:
+  - quick
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-clinic-portal/arch-spine.md
@@ -70,12 +71,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `vitest.config.ts`, `.gitignore`, `.env.example` -- Initialize Next.js 16 + Tailwind v4 + Supabase + Vitest project config -- Establishes build, lint, typecheck, and test baseline
-- [ ] `src/lib/env.ts`, `src/lib/types/domain.ts`, `src/lib/supabase/client.ts`, `src/lib/supabase/server.ts`, `src/lib/supabase/admin.ts` -- Implement env parsing, shared domain/state schemas, and Supabase SSR/admin clients -- Enforces strict role enums and server-only service-role boundary
-- [ ] `src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx`, `src/app/api/health/route.ts` -- Create minimal app shell and `/api/health` route -- Proves app boots and reports Supabase connectivity safely
-- [ ] `supabase/migrations/0001_init.sql` -- Author 6-table schema, `handle_new_user` patient trigger, `current_user_role()`, `book_appointment_slot` RPC, partial unique index, RLS policies, and private `clinic-files` storage bucket policies -- Satisfies `AD-1`..`AD-5` at database level
-- [ ] `supabase/seed.ts` -- Create idempotent seed creating `admin`, 2 `doctor` accounts, `pharmacy`, `lab`, `patient`, and sample open slots -- Enables immediate 5-role testing once `.env.local` is supplied
-- [ ] `tests/domain-and-migration.test.ts` -- Write unit tests covering domain schemas, `/api/health` behavior, and `0001_init.sql` invariant checks -- Verifies Story 1.1 offline and guards against regressions
+- [x] `package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `vitest.config.ts`, `.gitignore`, `.env.example` -- Initialize Next.js 16 + Tailwind v4 + Supabase + Vitest project config -- Establishes build, lint, typecheck, and test baseline
+- [x] `src/lib/env.ts`, `src/lib/types/domain.ts`, `src/lib/supabase/client.ts`, `src/lib/supabase/server.ts`, `src/lib/supabase/admin.ts` -- Implement env parsing, shared domain/state schemas, and Supabase SSR/admin clients -- Enforces strict role enums and server-only service-role boundary
+- [x] `src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx`, `src/app/api/health/route.ts` -- Create minimal app shell and `/api/health` route -- Proves app boots and reports Supabase connectivity safely
+- [x] `supabase/migrations/0001_init.sql` -- Author 6-table schema, `handle_new_user` patient trigger, `current_user_role()`, `book_appointment_slot` RPC, partial unique index, RLS policies, and private `clinic-files` storage bucket policies -- Satisfies `AD-1`..`AD-5` at database level
+- [x] `supabase/seed.ts` -- Create idempotent seed creating `admin`, 2 `doctor` accounts, `pharmacy`, `lab`, `patient`, and sample open slots -- Enables immediate 5-role testing once `.env.local` is supplied
+- [x] `tests/domain-and-migration.test.ts` -- Write unit tests covering domain schemas, `/api/health` behavior, and `0001_init.sql` invariant checks -- Verifies Story 1.1 offline and guards against regressions
 
 **Acceptance Criteria:**
 - Given the scaffolded codebase, when `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` run, then all four exit `0` with zero errors.
@@ -84,9 +85,23 @@ context:
 
 ## Implementation Notes
 
+- Scaffolded Next.js 16.4.6 + React 19.3.1 + Tailwind v4 + `@supabase/ssr` `0.12.7` + `@supabase/supabase-js` `2.120.0` + Zod + Vitest.
+- Applied schema, RLS, atomic booking RPC, private `clinic-files` storage bucket, and follow-up security hardening migrations (`0002_harden_function_grants.sql`, `0003_rls_and_trigger_guards.sql`) to Supabase project `clinic-portal` (`qpaglrpaalgfcfjqvlwi`, `ap-south-1`) via MCP; verified all 6 tables have RLS enabled and `/api/health` returns `{"ok":true,"supabaseConfigured":true,"dbReachable":true}`.
+- Verified `npm run typecheck`, `npm run lint`, `npm test` (14/14), and `npm run build` pass after review patches. Live execution of `npm run seed` awaits `SUPABASE_SERVICE_ROLE_KEY` in `.env.local` (HITL).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### Pass 1 (`quick` lens — 2 high, 3 medium, 0 low, 0 false, 0 maybe-false)
+
+| Finding | Verdict | Route | Evidence & Action |
+| :--- | :--- | :--- | :--- |
+| `0001_init.sql` `appointments_cancel_patient` + `release_slot_on_appointment_cancel()` | `high` | `patch` | Verified: `appointments_cancel_patient` did not lock immutable columns and trigger used `NEW.slot_id` instead of `OLD.slot_id`. Patch: add `guard_appointment_update` trigger for patient updates and switch trigger to `OLD.slot_id`. |
+| `0001_init.sql` `pharmacy_orders_insert_doctor` / `lab_orders_insert_doctor` | `high` | `patch` | Verified: `INSERT` policies only checked `doctor_id = auth.uid()`, not appointment ownership/patient match. Patch: require `EXISTS` matching `appointments` row (`id`, `doctor_id`, `patient_id`). |
+| `0001_init.sql` `pharmacy_orders_update_pharmacy` / `lab_orders_update_lab` | `medium` | `patch` | Verified: table-wide `UPDATE` allowed pharmacy/lab to mutate clinical/foreign-key columns. Patch: add `BEFORE UPDATE` guard triggers restricting pharmacy/lab to fulfillment/result fields. |
+| `0001_init.sql` `slots_update_admin` / `slots_update_doctor` | `medium` | `patch` | Verified: direct update on `slots` could clear `'booked'` while an active appointment exists. Patch: add `BEFORE UPDATE` trigger blocking status change away from `'booked'` while active appointment exists. |
+| `0001_init.sql` vs `0002_harden_function_grants.sql` | `medium` | `patch` | Verified: trigger `REVOKE EXECUTE` lived only in `0002_harden_function_grants.sql`. Patch: fold `REVOKE EXECUTE` into `0001_init.sql` and add `0003_rls_and_trigger_guards.sql` for incremental upgrades. |
 
 ## Design Notes
 
