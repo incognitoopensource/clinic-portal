@@ -12,6 +12,7 @@ companions:
   - _bmad-output/initiative-clinic-portal/arch-spine.md
 after: []
 refined: true
+status: done
 risk: medium
 ---
 

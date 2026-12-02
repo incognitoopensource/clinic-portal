@@ -3,7 +3,7 @@ title: 'Email+Password signup, login, and role-isolated portal shells'
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'e7bf8dcf3ae907e1b1ed47c23630c17370b19aa8'
 route: full
 route_source: auto
