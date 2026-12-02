@@ -16,7 +16,7 @@ export interface GenerateSlotWindowsInput {
   endTime: string;
   mode: SlotMode;
   intervalMinutes?: SlotIntervalMinutes;
-  timezoneOffsetMinutes?: number;
+  timezoneOffsetMinutes: number;
   now?: Date;
 }
 
@@ -84,7 +84,7 @@ export function generateSlotWindows(
     };
   }
 
-  const timezoneOffsetMinutes = input.timezoneOffsetMinutes ?? 0;
+  const timezoneOffsetMinutes = input.timezoneOffsetMinutes;
   if (
     !Number.isInteger(timezoneOffsetMinutes) ||
     timezoneOffsetMinutes < -840 ||

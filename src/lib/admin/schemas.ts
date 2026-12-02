@@ -39,7 +39,17 @@ export const updateStaffProfileSchema = z.object({
     .trim()
     .max(120, "Specialty must be 120 characters or fewer.")
     .nullish()
-    .transform((value) => (value && value.length > 0 ? value : null)),
+    // `undefined` means "leave the stored specialty untouched"; an empty
+    // string or explicit `null` clears it. Never widen `undefined` to `null`.
+    .transform((value) => {
+      if (value === undefined) {
+        return undefined;
+      }
+      if (value === null) {
+        return null;
+      }
+      return value.length > 0 ? value : null;
+    }),
 });
 
 export type UpdateStaffProfileInput = z.input<typeof updateStaffProfileSchema>;
@@ -69,12 +79,13 @@ export const createDoctorSlotsSchema = z
         "Interval must be 15, 20, 30, 45, or 60 minutes.",
       )
       .optional(),
+    // Required: a missing offset must fail loudly instead of silently
+    // writing UTC slots for a non-UTC clinic.
     timezoneOffsetMinutes: z.coerce
-      .number()
+      .number({ error: "Timezone offset is required." })
       .int("Timezone offset must be an integer number of minutes.")
       .min(-840, "Timezone offset is out of range.")
-      .max(840, "Timezone offset is out of range.")
-      .default(0),
+      .max(840, "Timezone offset is out of range."),
     notes: z
       .string()
       .trim()

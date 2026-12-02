@@ -64,12 +64,18 @@ function parseStaffPayload(input: FormData | UpdateStaffProfileInput): unknown {
   if (!(input instanceof FormData)) {
     return input;
   }
-  return {
+  const payload: Record<string, unknown> = {
     profileId: input.get("profileId"),
     role: input.get("role"),
     status: input.get("status"),
-    specialty: input.get("specialty"),
   };
+  // Only forward `specialty` when the form actually submitted it, so an
+  // absent field means "leave unchanged" rather than "clear it".
+  const specialty = input.get("specialty");
+  if (specialty !== null) {
+    payload.specialty = specialty;
+  }
+  return payload;
 }
 
 function parseCreateSlotsPayload(
@@ -85,8 +91,7 @@ function parseCreateSlotsPayload(
     endTime: input.get("endTime"),
     mode: getOptionalFormString(input, "mode") ?? "interval",
     intervalMinutes: getOptionalFormString(input, "intervalMinutes"),
-    timezoneOffsetMinutes:
-      getOptionalFormString(input, "timezoneOffsetMinutes") ?? 0,
+    timezoneOffsetMinutes: getOptionalFormString(input, "timezoneOffsetMinutes"),
     notes: input.get("notes"),
   };
 }
@@ -122,6 +127,28 @@ function mapSlotDbError(
   }
 }
 
+function mapProfileDbError(
+  error: PostgrestLikeError,
+  fallbackMessage: string,
+): string {
+  switch (error.code) {
+    case "23514":
+      return "At least one active clinic admin must remain.";
+    case "42501":
+      return ADMIN_AUTH_ERROR;
+    default:
+      return fallbackMessage;
+  }
+}
+
+function logActionFailure(
+  action: string,
+  actorId: string,
+  error: unknown,
+): void {
+  console.error(`[admin:${action}] failed`, { actorId, error });
+}
+
 function revalidateAdminPaths(paths: readonly string[]) {
   for (const target of paths) {
     revalidatePath(target);
@@ -152,7 +179,9 @@ export async function updateStaffProfileAction(
 
   const { profileId, role, status, specialty } = parsed.data;
 
-  if (profileId === adminCheck.profile.id) {
+  if (
+    profileId.toLowerCase() === adminCheck.profile.id.toLowerCase()
+  ) {
     if (role !== "admin") {
       return {
         ok: false,
@@ -167,25 +196,98 @@ export async function updateStaffProfileAction(
     }
   }
 
-  const normalizedSpecialty = role === "doctor" ? specialty : null;
-
   try {
     const supabase = await createClient();
+
+    const { data: existingRow, error: fetchError } = await supabase
+      .from("profiles")
+      .select(PROFILE_SELECT_COLUMNS)
+      .eq("id", profileId)
+      .maybeSingle();
+
+    if (fetchError) {
+      logActionFailure("updateStaffProfile", adminCheck.profile.id, fetchError);
+      return {
+        ok: false,
+        error: "Unable to load staff profile. Please try again.",
+      };
+    }
+
+    if (!existingRow) {
+      return { ok: false, error: "Staff profile not found." };
+    }
+
+    const existingProfile = profileSchema.safeParse(existingRow);
+    if (!existingProfile.success) {
+      return { ok: false, error: "Staff profile record is invalid." };
+    }
+
+    const current = existingProfile.data;
+    const leavesDoctorPool =
+      current.role === "doctor" && (role !== "doctor" || status !== "active");
+
+    // A doctor leaving the roster strands their appointments and future
+    // slots: RLS denies the ex-doctor the appointments and the slot policies
+    // require an active doctor owner. Require those to be cleared first.
+    if (leavesDoctorPool) {
+      const activeStatuses = ["scheduled", "in_progress"] as const;
+      const [appointmentCount, slotCount] = await Promise.all([
+        supabase
+          .from("appointments")
+          .select("id", { count: "exact", head: true })
+          .eq("doctor_id", profileId)
+          .in("status", [...activeStatuses]),
+        supabase
+          .from("slots")
+          .select("id", { count: "exact", head: true })
+          .eq("doctor_id", profileId)
+          .gt("starts_at", new Date().toISOString()),
+      ]);
+
+      if (appointmentCount.error || slotCount.error) {
+        logActionFailure(
+          "updateStaffProfile",
+          adminCheck.profile.id,
+          appointmentCount.error ?? slotCount.error,
+        );
+        return {
+          ok: false,
+          error:
+            "Unable to check the doctor's open appointments and slots. Please try again.",
+        };
+      }
+
+      const openAppointments = appointmentCount.count ?? 0;
+      const openSlots = slotCount.count ?? 0;
+      if (openAppointments > 0 || openSlots > 0) {
+        return {
+          ok: false,
+          error: `This doctor still has ${openSlots} upcoming slot(s) and ${openAppointments} active appointment(s). Cancel or complete them, and delete or cancel the slots, before changing the role or status.`,
+        };
+      }
+    }
+
+    const updatePayload: Record<string, unknown> = { role, status };
+    if (specialty !== undefined) {
+      updatePayload.specialty = role === "doctor" ? specialty : null;
+    } else if (role !== "doctor") {
+      updatePayload.specialty = null;
+    }
+
     const { data: updatedRow, error } = await supabase
       .from("profiles")
-      .update({
-        role,
-        status,
-        specialty: normalizedSpecialty,
-      })
+      .update(updatePayload)
       .eq("id", profileId)
+      .eq("role", current.role)
+      .eq("status", current.status)
       .select(PROFILE_SELECT_COLUMNS)
       .maybeSingle();
 
     if (error) {
+      logActionFailure("updateStaffProfile", adminCheck.profile.id, error);
       return {
         ok: false,
-        error: mapSlotDbError(
+        error: mapProfileDbError(
           error,
           "Unable to update staff profile right now. Please try again.",
         ),
@@ -193,7 +295,11 @@ export async function updateStaffProfileAction(
     }
 
     if (!updatedRow) {
-      return { ok: false, error: "Staff profile not found." };
+      return {
+        ok: false,
+        error:
+          "Staff profile changed concurrently. Please refresh and try again.",
+      };
     }
 
     const parsedProfile = profileSchema.safeParse(updatedRow);
@@ -206,7 +312,8 @@ export async function updateStaffProfileAction(
 
     revalidateAdminPaths(["/admin", "/admin/staff", "/admin/slots"]);
     return { ok: true, data: parsedProfile.data };
-  } catch {
+  } catch (error) {
+    logActionFailure("updateStaffProfile", adminCheck.profile.id, error);
     return {
       ok: false,
       error: "Unable to update staff profile right now. Please try again.",
@@ -333,6 +440,7 @@ export async function createDoctorSlotsAction(
       .select(SLOT_SELECT_COLUMNS);
 
     if (insertError) {
+      logActionFailure("createDoctorSlots", adminCheck.profile.id, insertError);
       return {
         ok: false,
         error: mapSlotDbError(
@@ -356,7 +464,8 @@ export async function createDoctorSlotsAction(
 
     revalidateAdminPaths(["/admin", "/admin/slots"]);
     return { ok: true, data: parsedSlots };
-  } catch {
+  } catch (error) {
+    logActionFailure("createDoctorSlots", adminCheck.profile.id, error);
     return {
       ok: false,
       error: "Unable to create slots right now. Please try again.",
@@ -444,6 +553,17 @@ export async function toggleSlotBlockAction(
     const nextStatus =
       existingParsed.data.status === "available" ? "blocked" : "available";
 
+    if (
+      nextStatus === "available" &&
+      Date.parse(existingParsed.data.starts_at) <= Date.now()
+    ) {
+      return {
+        ok: false,
+        error:
+          "A slot that has already started cannot be made available again.",
+      };
+    }
+
     const { data: updatedRow, error: updateError } = await supabase
       .from("slots")
       .update({ status: nextStatus })
@@ -479,7 +599,8 @@ export async function toggleSlotBlockAction(
 
     revalidateAdminPaths(["/admin", "/admin/slots"]);
     return { ok: true, data: parsedUpdated.data };
-  } catch {
+  } catch (error) {
+    logActionFailure("toggleSlotBlock", adminCheck.profile.id, error);
     return {
       ok: false,
       error: "Unable to update slot status. Please try again.",
@@ -575,7 +696,8 @@ export async function deleteSlotAction(
 
     revalidateAdminPaths(["/admin", "/admin/slots"]);
     return { ok: true, data: parsedDeleted.data };
-  } catch {
+  } catch (error) {
+    logActionFailure("deleteSlot", adminCheck.profile.id, error);
     return {
       ok: false,
       error: "Unable to delete slot. Please try again.",

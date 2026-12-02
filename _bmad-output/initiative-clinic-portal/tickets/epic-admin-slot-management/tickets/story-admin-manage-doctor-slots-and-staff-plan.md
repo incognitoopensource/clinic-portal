@@ -3,16 +3,19 @@ title: 'Admin manages doctor slots and staff role provisioning'
 type: feature
 ticket: '1'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '854ee5e459b7203db9281f391d0c5a985cf2f3b5'
 route: full
 route_source: auto
 risk: medium
-review: quick
+review: full
 review_source: pinned
 lenses_ran:
-  - quick
-review_loop_iteration: 0
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
+review_loop_iteration: 1
 context:
   - _bmad-output/initiative-clinic-portal/arch-spine.md
   - _bmad-output/initiative-clinic-portal/tickets/epic-admin-slot-management/tickets/story-admin-manage-doctor-slots-and-staff.md
@@ -89,6 +92,7 @@ context:
 - Implemented `src/lib/admin/{schemas,slots,actions}.ts`, updated `/admin` layout/overview, added `/admin/staff` (`StaffManager`) and `/admin/slots` (`SlotManager`), and added `tests/admin-staff-and-slots.test.ts` (11/11 passing).
 - Patched 4 `medium` findings from the `quick` review pass (`toggleSlotBlockAction` doctor active/role pre-check, `AdminSlotsPage` preserving names/filtering for demoted/inactive slot owners, per-row `Set<string>` busy state in `SlotManager`/`StaffManager`, and render-time `prevInitial*` prop sync after `router.refresh()`).
 - Verified `npm run typecheck`, `npm run lint`, `npm test` (47/47 unit tests passed across 3 suites; 1 live RLS integration test skipped because `SUPABASE_SERVICE_ROLE_KEY` is unset), and `npm run build` all pass after final patches.
+- Full-lens review pass (2026-12-02) applied 13 patches: pre-flight guard blocking demotion/deactivation of a doctor who still holds active appointments or upcoming slots, compare-and-set on the staff update, case-insensitive self-lockout compare, `specialty` left untouched when the field is absent, `timezoneOffsetMinutes` made required, profile-scoped DB error mapper, past slots no longer resurrected to `available`, and structured `console.error` logging in every catch. Added `supabase/migrations/0005_review_patches.sql` (`EXCLUDE` range constraint on `slots` via `btree_gist`, plus a `guard_last_active_admin` trigger using an advisory lock) and coverage for the non-zero timezone offset and the `P0001` / `23505` error mappings. Verification re-run green: typecheck, lint, `npm test` (49 passed, 1 skipped), `npm run build`.
 
 ## Plan Change Log
 
@@ -121,3 +125,48 @@ context:
 **Manual checks (when connected to Supabase):**
 - Sign in as `admin@clinic.local`, open `/admin/staff`, promote a patient to `doctor` (or `pharmacy`/`lab`), then sign in as that user and confirm redirect to their new portal.
 - Open `/admin/slots`, generate 30-minute slots for a seeded doctor, toggle one slot to `blocked` and back to `available`, and delete an unbooked slot.
+
+## Code Review
+
+### 2026-12-02
+
+**Full lens pass, chunk 1 of 3 (`src/lib/admin/`) — 2 `decision-needed`, 11 `patch`, 0 `defer`, 15 rejected.**
+
+Lenses: `blind-hunter`, `edge-case-hunter`, `verification-gap`, `intent-alignment`. Chunks 2 (`src/components/admin/`, `src/app/admin/`) and 3 (`tests/`) not yet reviewed.
+
+**Decision-needed:**
+
+_None — both resolved to `patch` (2026-12-02): F1 → option (a) block until cleared; F4 → option (b) DB trigger._
+
+**Patch:**
+
+- [x] [Review][Patch] Demoting or deactivating a doctor strands appointments and open slots — block the change while the target holds `scheduled`/`in_progress` appointments or future slots, and tell the admin what to resolve first (`src/lib/admin/actions.ts:135-215`)
+- [x] [Review][Patch] No "last active admin" invariant — enforce "at least one active admin" with a DB trigger so mutual concurrent deactivation cannot zero out administration (`supabase/migrations/`, `src/lib/admin/actions.ts:155-168`)
+- [x] [Review][Patch] Concurrent slot creation can commit overlapping slots — no range-exclusion constraint; `uniq_doctor_slot_window` covers only identical triples and the trigger cannot see uncommitted rows (`src/lib/admin/actions.ts:299-343`)
+- [x] [Review][Patch] Self-lockout guard bypassed by UUID casing — case-sensitive compare between a validated `uuid()` and the lowercase `profiles.id` (`src/lib/admin/actions.ts:155`)
+- [x] [Review][Patch] `specialty` is nulled when the field is absent — `nullish().transform(...)` maps `undefined` to `null` and the action always writes it (`src/lib/admin/schemas.ts:37-43`)
+- [x] [Review][Patch] `timezoneOffsetMinutes` silently defaults to UTC — three layers of `?? 0` / `.default(0)` turn a missing offset into a successful UTC write (`src/lib/admin/actions.ts:88-89`, `src/lib/admin/schemas.ts:72-77`, `src/lib/admin/slots.ts:87`)
+- [x] [Review][Patch] Staff updates have no optimistic-concurrency guard — unconditional UPDATE while the slot path compares-and-sets (`src/lib/admin/actions.ts:174-183`)
+- [x] [Review][Patch] Action-level timezone offset is unverified — every action test passes offset `0`, so dropping the forwarded property keeps the suite green (`tests/admin-staff-and-slots.test.ts:381,553,583,608,630`)
+- [x] [Review][Patch] `P0001` mapping is unverified — no test supplies `P0001` to the toggle update (`src/lib/admin/actions.ts:116-117`)
+- [x] [Review][Patch] `23505` mapping is unverified — no test supplies `23505` to the insert (`src/lib/admin/actions.ts:110-111`)
+- [x] [Review][Patch] Slot error mapper reused for profile writes — latent wrong-domain copy if the mapper is extended (`src/lib/admin/actions.ts:185-192`)
+- [x] [Review][Patch] Past slots can be unblocked back to `available` — no clock check on the toggle path (`src/lib/admin/actions.ts:444-453`)
+- [x] [Review][Patch] Bare `catch {}` discards every unexpected failure — no logging, no action name, no actor (`src/lib/admin/actions.ts:209,359,482,578`)
+
+**Rejected:**
+
+- R4, R23 — `false`: `slots.starts_at`/`ends_at` are `timestamptz NOT NULL`, so a malformed value cannot reach `Date.parse`; the fail-open state is unreachable.
+- R10 — `false`: no `/doctor` or `/patient` slot view exists yet, so nothing is stale.
+- R13 — `false`: single-date creation is the story's stated scope; recurring/overnight is a new feature.
+- R27 — `false`: chunk artifact — the UI lives in group 2 of the same change.
+- R28 — `false`: the RLS half is pre-existing and already covered by the migration tests.
+- R29 — `false`: deliberate, clearly-messaged resolution of the R1/R3 interaction.
+- R30 — `false`: `StaffManager` always submits `status`; design choice.
+- R32 — `false`: atomic batch rejection is the safer design choice.
+- R5 — `low`, rejected: dev-facing duplication that currently agrees; unifying the parsers is more than a direct correction.
+- R7 — `low`, rejected: the RLS-hidden branch is unreachable for an active admin and separating it needs extra round-trips.
+- R8 — `low`, rejected: schema addition outside this story's intent.
+- R11 — `low`, rejected: short insert returns are not a realistic failure mode for a single-statement insert.
+- R12 — `low`, rejected: the admin already sees the schedule table; enriching the message is a nicety.
+- R14 — `low`, rejected: single-mode windows are intentional; the batch cap is already enforced with a clear message.

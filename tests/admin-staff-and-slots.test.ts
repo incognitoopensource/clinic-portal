@@ -81,21 +81,33 @@ afterEach(() => {
 
 describe("admin Zod schemas", () => {
   it("validates staff role update payloads and normalizes blank specialty to null", () => {
-    const parsed = updateStaffProfileSchema.safeParse({
-      profileId: PATIENT_ID,
-      role: "doctor",
-      status: "active",
-      specialty: "   ",
-    });
-
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data).toEqual({
+    expect(
+      updateStaffProfileSchema.safeParse({
+        profileId: PATIENT_ID,
+        role: "doctor",
+        status: "active",
+        specialty: "   ",
+      }),
+    ).toEqual({
+      success: true,
+      data: {
         profileId: PATIENT_ID,
         role: "doctor",
         status: "active",
         specialty: null,
-      });
+      },
+    });
+
+    // An absent `specialty` must survive as `undefined` ("leave unchanged"),
+    // never widen to `null` ("clear it").
+    const absentSpecialty = updateStaffProfileSchema.safeParse({
+      profileId: PATIENT_ID,
+      role: "doctor",
+      status: "active",
+    });
+    expect(absentSpecialty.success).toBe(true);
+    if (absentSpecialty.success) {
+      expect(absentSpecialty.data.specialty).toBeUndefined();
     }
 
     expect(
@@ -136,8 +148,24 @@ describe("admin Zod schemas", () => {
         startTime: "09:00",
         endTime: "10:00",
         mode: "single",
+        timezoneOffsetMinutes: 0,
       }).success,
     ).toBe(true);
+
+    // A missing timezone offset is an error, never a silent UTC write.
+    const missingOffset = createDoctorSlotsSchema.safeParse({
+      doctorId: DOCTOR_ID,
+      date: "2099-06-15",
+      startTime: "09:00",
+      endTime: "10:00",
+      mode: "single",
+    });
+    expect(missingOffset.success).toBe(false);
+    if (!missingOffset.success) {
+      expect(missingOffset.error.issues[0]?.message).toBe(
+        "Timezone offset is required.",
+      );
+    }
 
     expect(
       createDoctorSlotsSchema.safeParse({
@@ -146,6 +174,7 @@ describe("admin Zod schemas", () => {
         startTime: "09:00",
         endTime: "10:00",
         mode: "single",
+        timezoneOffsetMinutes: 0,
       }).success,
     ).toBe(false);
 
@@ -156,6 +185,7 @@ describe("admin Zod schemas", () => {
         startTime: "09:00",
         endTime: "10:00",
         mode: "interval",
+        timezoneOffsetMinutes: 0,
       }).success,
     ).toBe(false);
 
@@ -167,6 +197,7 @@ describe("admin Zod schemas", () => {
         endTime: "10:00",
         mode: "interval",
         intervalMinutes: 25,
+        timezoneOffsetMinutes: 0,
       }).success,
     ).toBe(false);
 
@@ -237,6 +268,7 @@ describe("generateSlotWindows() and overlap helpers", () => {
         startTime: "10:00",
         endTime: "09:30",
         mode: "single",
+        timezoneOffsetMinutes: 0,
         now: fixedNow,
       }),
     ).toEqual({ ok: false, error: "End time must be after start time." });
@@ -247,6 +279,7 @@ describe("generateSlotWindows() and overlap helpers", () => {
         startTime: "09:00",
         endTime: "09:30",
         mode: "single",
+        timezoneOffsetMinutes: 0,
         now: fixedNow,
       }),
     ).toEqual({ ok: false, error: "Slot start time must be in the future." });
@@ -258,6 +291,7 @@ describe("generateSlotWindows() and overlap helpers", () => {
         endTime: "09:15",
         mode: "interval",
         intervalMinutes: 30,
+        timezoneOffsetMinutes: 0,
         now: fixedNow,
       }),
     ).toEqual({
@@ -272,6 +306,7 @@ describe("generateSlotWindows() and overlap helpers", () => {
         endTime: "09:45",
         mode: "interval",
         intervalMinutes: 30,
+        timezoneOffsetMinutes: 0,
         now: fixedNow,
       }),
     ).toEqual({
@@ -396,6 +431,14 @@ describe("admin Server Actions", () => {
 
   it("updates staff role, clears specialty when non-doctor, and blocks self-lockout", async () => {
     const adminProfile = makeProfile({ id: ADMIN_ID, role: "admin" });
+    const currentPatient = makeProfile({
+      id: PATIENT_ID,
+      email: "patient@clinic.local",
+      full_name: "Rohan Sharma",
+      role: "patient",
+      status: "active",
+      specialty: null,
+    });
     const updatedDoctor = makeProfile({
       id: PATIENT_ID,
       email: "patient@clinic.local",
@@ -405,14 +448,22 @@ describe("admin Server Actions", () => {
       specialty: "Dermatology",
     });
 
-    const maybeSingle = vi.fn().mockResolvedValue({
-      data: updatedDoctor,
-      error: null,
+    const existingMaybeSingle = vi.fn();
+    const updatedMaybeSingle = vi.fn();
+    const updateFn = vi.fn();
+    const casStatusEq = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({ maybeSingle: updatedMaybeSingle }),
     });
-    const select = vi.fn().mockReturnValue({ maybeSingle });
-    const eq = vi.fn().mockReturnValue({ select });
-    const update = vi.fn().mockReturnValue({ eq });
-    const from = vi.fn().mockReturnValue({ update });
+    const casRoleEq = vi.fn().mockReturnValue({ eq: casStatusEq });
+    const idEq = vi.fn().mockReturnValue({ eq: casRoleEq });
+    updateFn.mockReturnValue({ eq: idEq });
+    const selectEq = vi
+      .fn()
+      .mockReturnValue({ maybeSingle: existingMaybeSingle });
+    const from = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({ eq: selectEq }),
+      update: updateFn,
+    });
     const revalidatePath = vi.fn();
 
     vi.doMock("@/lib/auth/session", () => ({
@@ -448,6 +499,15 @@ describe("admin Server Actions", () => {
     });
     expect(from).not.toHaveBeenCalled();
 
+    existingMaybeSingle.mockResolvedValueOnce({
+      data: currentPatient,
+      error: null,
+    });
+    updatedMaybeSingle.mockResolvedValueOnce({
+      data: updatedDoctor,
+      error: null,
+    });
+
     const promoteResult = await updateStaffProfileAction({
       profileId: PATIENT_ID,
       role: "doctor",
@@ -455,11 +515,15 @@ describe("admin Server Actions", () => {
       specialty: "Dermatology",
     });
     expect(promoteResult).toEqual({ ok: true, data: updatedDoctor });
-    expect(update).toHaveBeenCalledWith({
+    expect(updateFn).toHaveBeenCalledWith({
       role: "doctor",
       status: "active",
       specialty: "Dermatology",
     });
+    // Compare-and-set on the previously read role/status.
+    expect(idEq).toHaveBeenCalledWith("id", PATIENT_ID);
+    expect(casRoleEq).toHaveBeenCalledWith("role", "patient");
+    expect(casStatusEq).toHaveBeenCalledWith("status", "active");
     expect(revalidatePath).toHaveBeenCalledWith("/admin/staff");
     expect(revalidatePath).toHaveBeenCalledWith("/admin/slots");
 
@@ -469,7 +533,11 @@ describe("admin Server Actions", () => {
     nonDoctorForm.set("status", "active");
     nonDoctorForm.set("specialty", "Dermatology");
 
-    maybeSingle.mockResolvedValueOnce({
+    existingMaybeSingle.mockResolvedValueOnce({
+      data: currentPatient,
+      error: null,
+    });
+    updatedMaybeSingle.mockResolvedValueOnce({
       data: makeProfile({
         id: PATIENT_ID,
         role: "pharmacy",
@@ -479,11 +547,162 @@ describe("admin Server Actions", () => {
     });
 
     await updateStaffProfileAction(nonDoctorForm);
-    expect(update).toHaveBeenLastCalledWith({
+    expect(updateFn).toHaveBeenLastCalledWith({
       role: "pharmacy",
       status: "active",
       specialty: null,
     });
+  });
+
+  it("blocks demoting a doctor with open appointments or upcoming slots, and preserves an absent specialty", async () => {
+    const adminProfile = makeProfile({ id: ADMIN_ID, role: "admin" });
+    const doctorProfile = makeProfile({
+      id: DOCTOR_ID,
+      role: "doctor",
+      specialty: "Cardiology",
+    });
+    const inactiveDoctor = makeProfile({
+      id: DOCTOR_ID,
+      role: "doctor",
+      status: "inactive",
+      specialty: "Cardiology",
+    });
+
+    const existingMaybeSingle = vi.fn().mockResolvedValue({
+      data: doctorProfile,
+      error: null,
+    });
+    const updatedMaybeSingle = vi.fn();
+    const updateFn = vi.fn();
+    const appointmentCount = vi.fn();
+    const slotCount = vi.fn();
+
+    const from = vi.fn((table: string) => {
+      if (table === "profiles") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({ maybeSingle: existingMaybeSingle }),
+          }),
+          update: updateFn.mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  select: vi.fn().mockReturnValue({
+                    maybeSingle: updatedMaybeSingle,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "appointments") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({ in: appointmentCount }),
+          }),
+        };
+      }
+      if (table === "slots") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({ gt: slotCount }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(adminProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+    const { updateStaffProfileAction } = await import("@/lib/admin/actions");
+
+    appointmentCount.mockResolvedValueOnce({ count: 1, error: null });
+    slotCount.mockResolvedValueOnce({ count: 2, error: null });
+
+    const demoteDoctor = await updateStaffProfileAction({
+      profileId: DOCTOR_ID,
+      role: "patient",
+      status: "active",
+    });
+
+    expect(demoteDoctor).toEqual({
+      ok: false,
+      error:
+        "This doctor still has 2 upcoming slot(s) and 1 active appointment(s). Cancel or complete them, and delete or cancel the slots, before changing the role or status.",
+    });
+    expect(updateFn).not.toHaveBeenCalled();
+
+    // Deactivating with nothing outstanding is allowed, and an absent
+    // `specialty` stays out of the payload instead of nulling it.
+    appointmentCount.mockResolvedValueOnce({ count: 0, error: null });
+    slotCount.mockResolvedValueOnce({ count: 0, error: null });
+    updatedMaybeSingle.mockResolvedValueOnce({
+      data: inactiveDoctor,
+      error: null,
+    });
+
+    const deactivateDoctor = await updateStaffProfileAction({
+      profileId: DOCTOR_ID,
+      role: "doctor",
+      status: "inactive",
+    });
+
+    expect(deactivateDoctor).toEqual({ ok: true, data: inactiveDoctor });
+    expect(updateFn).toHaveBeenLastCalledWith({
+      role: "doctor",
+      status: "inactive",
+    });
+
+    // A stale compare-and-set produces a refresh message, not a silent loss.
+    appointmentCount.mockResolvedValueOnce({ count: 0, error: null });
+    slotCount.mockResolvedValueOnce({ count: 0, error: null });
+    updatedMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+
+    await expect(
+      updateStaffProfileAction({
+        profileId: DOCTOR_ID,
+        role: "doctor",
+        status: "inactive",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "Staff profile changed concurrently. Please refresh and try again.",
+    });
+  });
+
+  it("treats an uppercase UUID as the caller's own profile for self-lockout", async () => {
+    const adminProfile = makeProfile({ id: ADMIN_ID, role: "admin" });
+    const from = vi.fn();
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(adminProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+    const { updateStaffProfileAction } = await import("@/lib/admin/actions");
+
+    await expect(
+      updateStaffProfileAction({
+        profileId: ADMIN_ID.toUpperCase(),
+        role: "patient",
+        status: "active",
+        specialty: null,
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "You cannot demote your own administrator role.",
+    });
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("creates doctor slots for active doctors and rejects non-doctors or overlaps", async () => {
@@ -612,6 +831,34 @@ describe("admin Server Actions", () => {
       error: "One or more slots overlap an existing slot for this doctor.",
     });
 
+    // 3b. Duplicate-window 23505 from the unique index is mapped cleanly
+    profileMaybeSingle.mockResolvedValueOnce({
+      data: { id: DOCTOR_ID, role: "doctor", status: "active" },
+      error: null,
+    });
+    overlapGt.mockResolvedValueOnce({ data: [], error: null });
+    insertSelect.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "23505",
+        message:
+          'duplicate key value violates unique constraint "uniq_doctor_slot_window"',
+      },
+    });
+    const duplicateWindowResult = await createDoctorSlotsAction({
+      doctorId: DOCTOR_ID,
+      date: "2099-06-15",
+      startTime: "09:00",
+      endTime: "10:00",
+      mode: "interval",
+      intervalMinutes: 30,
+      timezoneOffsetMinutes: 0,
+    });
+    expect(duplicateWindowResult).toEqual({
+      ok: false,
+      error: "A slot already exists for this doctor at the selected time.",
+    });
+
     // 4. Valid creation succeeds
     profileMaybeSingle.mockResolvedValueOnce({
       data: { id: DOCTOR_ID, role: "doctor", status: "active" },
@@ -651,6 +898,43 @@ describe("admin Server Actions", () => {
       },
     ]);
     expect(revalidatePath).toHaveBeenCalledWith("/admin/slots");
+
+    // 5. A non-zero client offset must reach the inserted rows.
+    profileMaybeSingle.mockResolvedValueOnce({
+      data: { id: DOCTOR_ID, role: "doctor", status: "active" },
+      error: null,
+    });
+    overlapGt.mockResolvedValueOnce({ data: [], error: null });
+    insertSelect.mockResolvedValueOnce({ data: createdSlots, error: null });
+
+    await createDoctorSlotsAction({
+      doctorId: DOCTOR_ID,
+      date: "2099-06-15",
+      startTime: "09:00",
+      endTime: "10:00",
+      mode: "interval",
+      intervalMinutes: 30,
+      timezoneOffsetMinutes: -330,
+    });
+
+    expect(insert).toHaveBeenLastCalledWith([
+      {
+        doctor_id: DOCTOR_ID,
+        starts_at: "2099-06-15T03:30:00.000Z",
+        ends_at: "2099-06-15T04:00:00.000Z",
+        status: "available",
+        notes: null,
+        created_by: ADMIN_ID,
+      },
+      {
+        doctor_id: DOCTOR_ID,
+        starts_at: "2099-06-15T04:00:00.000Z",
+        ends_at: "2099-06-15T04:30:00.000Z",
+        status: "available",
+        notes: null,
+        created_by: ADMIN_ID,
+      },
+    ]);
   });
 
   it("toggles block/unblock on unbooked slots, protects booked slots, and rejects inactive/non-doctor slot owners", async () => {
@@ -770,6 +1054,50 @@ describe("admin Server Actions", () => {
     const unblockRes = await toggleSlotBlockAction({ slotId: SLOT_ID });
     expect(unblockRes).toEqual({ ok: true, data: unblockedSlot });
     expect(updateFn).toHaveBeenLastCalledWith({ status: "available" });
+
+    // 5. Postgres P0001 (an appointment became active between read and write)
+    //    maps to the booked-slot message instead of the generic retry copy.
+    fetchMaybeSingle.mockResolvedValueOnce({
+      data: makeSlot({ status: "available" }),
+      error: null,
+    });
+    doctorMaybeSingle.mockResolvedValueOnce({
+      data: { id: DOCTOR_ID, role: "doctor", status: "active" },
+      error: null,
+    });
+    updateMaybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "P0001",
+        message: "Cannot modify a booked slot while an active appointment exists",
+      },
+    });
+    const p0001Res = await toggleSlotBlockAction({ slotId: SLOT_ID });
+    expect(p0001Res).toEqual({
+      ok: false,
+      error:
+        "Booked slots cannot be modified or deleted while an active appointment exists.",
+    });
+
+    // 6. A slot that already started cannot be made available again.
+    fetchMaybeSingle.mockResolvedValueOnce({
+      data: makeSlot({
+        status: "blocked",
+        starts_at: "2020-01-01T09:00:00.000Z",
+        ends_at: "2020-01-01T09:30:00.000Z",
+      }),
+      error: null,
+    });
+    doctorMaybeSingle.mockResolvedValueOnce({
+      data: { id: DOCTOR_ID, role: "doctor", status: "active" },
+      error: null,
+    });
+    const pastUnblockRes = await toggleSlotBlockAction({ slotId: SLOT_ID });
+    expect(pastUnblockRes).toEqual({
+      ok: false,
+      error: "A slot that has already started cannot be made available again.",
+    });
+    expect(updateFn).toHaveBeenCalledTimes(3);
   });
 
   it("deletes unbooked slots, blocks booked deletion, and explains FK 23503 errors", async () => {
