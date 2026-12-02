@@ -16,7 +16,11 @@ export default async function AdminPortalLayout({
       role="admin"
       accent="slate"
       profile={profile}
-      navItems={[{ label: "Overview", href: "/admin" }]}
+      navItems={[
+        { label: "Overview", href: "/admin" },
+        { label: "Doctor Slots", href: "/admin/slots" },
+        { label: "Staff Roles", href: "/admin/staff" },
+      ]}
     >
       {children}
     </PortalShell>
