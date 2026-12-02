@@ -1,0 +1,34 @@
+# AGENTS.md — doctor_site (Clinic Portal)
+
+<!-- managed by bmad-project-context | updated: 2026-12-02 -->
+
+## What this project is
+
+Small Clinic Appointment, Consultation, Pharmacy & Lab Portal — a 5-role web application (`patient`, `admin`, `doctor`, `pharmacy`, `lab`) built with **Next.js (TypeScript) + Tailwind CSS + Supabase (PostgreSQL + Auth + Storage)**.
+
+## Where things are
+
+- **BMAD Planning & Ticket Tree:** `_bmad-output/initiative-clinic-portal/`
+  - Initiative PRD: `_bmad-output/initiative-clinic-portal/prd.md`
+  - Architecture Spine: `_bmad-output/initiative-clinic-portal/arch-spine.md`
+  - Epics & Sprint Stories: `_bmad-output/initiative-clinic-portal/tickets/`
+- **Application Source:** *(TODO — scaffolded in Epic E01 / Sprint 1 under project root `src/` and `supabase/`)*
+
+## Non-negotiable architectural rules
+
+1. **No client-side role trust (`AD-1`, `AD-2`):** Public signup always creates a `patient` profile via DB trigger. Never trust a `role` field from request payloads during signup. Every table and Storage bucket must enforce Supabase RLS, and Next.js Server Actions/Components must verify the user's role server-side.
+2. **Atomic slot booking (`AD-3`):** Bookings and admin slot assignments must run through the transactional Postgres RPC (`book_appointment_slot`) backed by a partial unique index on active appointments per slot. Never check-then-insert from client code.
+3. **Private clinical files (`AD-4`):** Prior prescriptions and lab reports must live in the private `clinic-files` bucket and only be served via short-lived signed URLs after server-side ownership/role verification.
+4. **Multi-doctor schema (`AD-5`):** Always scope slots and appointments to `doctor_id` (referencing `profiles.id`), never assume a single global doctor.
+5. **Free-tier constraint (`INV-5`):** Do not introduce paid external dependencies (SMS gateways, paid queues, separate servers) without user approval.
+
+## Running and verifying
+
+- **BMAD Ticket Status:** `uv run _bmad/method/scripts/tickets.py status`
+- **Typecheck / Lint / Test / Dev:** *(TODO — update with verified `package.json` scripts after E01 scaffolding: `npm run typecheck`, `npm run lint`, `npm test`, `npm run dev`)*
+
+## Workflow rules
+
+- Every implementation unit maps to a BMAD Story under `_bmad-output/initiative-clinic-portal/tickets/epic-*/tickets/`.
+- Update the story's plan file status (`in-progress` → `review` → `done`) as work progresses via BMAD conventions.
+- Never commit `.env.local` or expose `SUPABASE_SERVICE_ROLE_KEY` to `NEXT_PUBLIC_*` variables or client bundles.

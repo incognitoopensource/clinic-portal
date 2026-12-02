@@ -1,0 +1,20 @@
+# Dependencies & Next.js build artifacts
+node_modules/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets (never commit Supabase service role or local env)
+.env
+.env.local
+.env.*.local
+
+# OS & editor junk
+.DS_Store
+*.log
+
+# BMAD generated render cache (rebuilt automatically by BMAD scripts)
+_bmad/render/

@@ -1,0 +1,27 @@
+# Sprint 1 Stories for E01: Foundation, Auth & Role-Based Portals
+
+[[entry]]
+id = 1
+type = "story"
+title = "App scaffold, Supabase schema, RLS, private storage and 5-role seed"
+description = "Scaffold the Next.js TypeScript Tailwind v4 + Supabase app, author SQL migration 0001_init.sql with RLS and atomic booking RPC, and add a 5-role demo seed script. A person supplies Supabase project keys in .env.local to connect a live instance."
+verify = "npm run typecheck, npm run lint, and unit tests pass; 0001_init.sql and seed.ts are verified and /api/health responds cleanly."
+covers = ["R1", "R2", "R3"]
+after = []
+hitl = true
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-1, AD-2, AD-3, AD-4, AD-5, Stack)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Email+Password signup, login, and role-isolated portal shells"
+description = "Patients sign up via Email+Password as patient role only, any user signs in and is routed to their role portal (/patient, /admin, /doctor, /pharmacy, /lab), and unauthorized routes are blocked server-side."
+verify = "Signup forces patient role, login redirects each of the 5 roles to its portal, and cross-role route access is denied."
+covers = ["R4"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-1, AD-2)"]
+refine = true

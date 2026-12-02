@@ -1,0 +1,105 @@
+---
+title: 'App scaffold, Supabase schema, RLS, private storage and 5-role seed'
+type: feature
+ticket: '1'
+created: '2026-12-02'
+status: draft
+baseline_revision: ''
+route: full
+route_source: auto
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+context:
+  - _bmad-output/initiative-clinic-portal/arch-spine.md
+  - _bmad-output/initiative-clinic-portal/tickets/epic-foundation-auth-portals/tickets/story-scaffold-schema-rls-and-seed.md
+  - AGENTS.md
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** The repository currently holds only BMAD planning files and no runnable Next.js codebase, PostgreSQL schema, RLS policies, private file storage setup, or 5-role seed script.
+
+**Approach:** Scaffold a strict TypeScript Next.js 16 + Tailwind CSS v4 + `@supabase/ssr` application with `/api/health`, a versioned SQL migration (`supabase/migrations/0001_init.sql`) implementing all 6 clinic tables, RLS, atomic `book_appointment_slot` RPC, and private `clinic-files` storage policies, plus an idempotent `supabase/seed.ts` for all 5 roles.
+
+## Boundaries & Constraints
+
+**Always:**
+- Enforce `AD-1`: `handle_new_user` DB trigger always inserts `profiles.role = 'patient'`, ignoring any client-supplied role metadata.
+- Enforce `AD-2`: Enable RLS on all 6 tables and `storage.objects`, backed by `public.current_user_role()`.
+- Enforce `AD-3`: Create partial unique index `uniq_active_appointment_per_slot` and transactional `book_appointment_slot` RPC (`FOR UPDATE`).
+- Enforce `AD-4`: Keep `clinic-files` bucket private (`public = false`) with role/ownership storage policies.
+- Enforce `AD-5`: Scope `slots.doctor_id` and `appointments.doctor_id` to `profiles(id)` for multi-doctor support.
+- Never expose `SUPABASE_SERVICE_ROLE_KEY` in `NEXT_PUBLIC_*` variables or browser bundles.
+
+**Never:**
+- Do not build `/login`, `/signup`, or role portal shells (covered in Story `1.2`).
+- Do not build Admin slot UI, Patient booking UI, Doctor consult UI, or Pharmacy/Lab queues (`E02`–`E05`).
+- Do not add paid external dependencies (`INV-5`).
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Health check (no DB) | `GET /api/health` without `.env.local` | Returns `200` JSON `{ ok: true, supabaseConfigured: false }` | Never crashes on missing env |
+| Health check (with DB) | `GET /api/health` with valid Supabase env | Returns `200` JSON `{ ok: true, supabaseConfigured: true, dbReachable: true }` | Returns `503` if DB query errors |
+| Public signup trigger | New row in `auth.users` with tampered `role: 'admin'` | `profiles` row created with `role = 'patient'` | Invalid role metadata ignored |
+| Concurrent slot booking | Two `book_appointment_slot` calls on same `available` slot | First succeeds (`slot -> booked`); second raises exception / fails cleanly | Unique index prevents double-booking |
+| Seed idempotency | Running `npm run seed` twice | Reuses existing users/doctors without duplicate error | Exits non-zero with clear message if env missing |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `package.json` -- Dependencies (`next`, `react`, `react-dom`, `@supabase/supabase-js`, `@supabase/ssr`, `zod`, `tsx`, `vitest`, `typescript`, `tailwindcss`, `@tailwindcss/postcss`) and scripts (`dev`, `build`, `start`, `typecheck`, `lint`, `test`, `seed`)
+- `tsconfig.json`, `next.config.ts`, `eslint.config.mjs`, `postcss.config.mjs`, `vitest.config.ts` -- Build, strict TS, Tailwind v4, and test tooling configs
+- `.env.example`, `.gitignore` -- Env template (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) and secret exclusions
+- `src/lib/env.ts` -- Typed env reader distinguishing public client config vs server-only service-role config
+- `src/lib/types/domain.ts` -- Shared TypeScript types and Zod schemas for the 5 roles and order/appointment state machines
+- `src/lib/supabase/client.ts`, `src/lib/supabase/server.ts`, `src/lib/supabase/admin.ts` -- Browser, SSR cookie, and server-only service-role Supabase clients
+- `src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx` -- Minimal landing shell with Tailwind v4 setup
+- `src/app/api/health/route.ts` -- Health endpoint verifying server & optional Supabase reachability
+- `supabase/migrations/0001_init.sql` -- Complete PostgreSQL schema, trigger, atomic RPC, RLS, and `clinic-files` private bucket policies
+- `supabase/seed.ts` -- Idempotent 5-role + 2-doctor demo seed script
+- `tests/domain-and-migration.test.ts` -- Vitest tests for Zod schemas, env guards, `/api/health`, and `0001_init.sql` structural/invariant assertions
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `eslint.config.mjs`, `vitest.config.ts`, `.gitignore`, `.env.example` -- Initialize Next.js 16 + Tailwind v4 + Supabase + Vitest project config -- Establishes build, lint, typecheck, and test baseline
+- [ ] `src/lib/env.ts`, `src/lib/types/domain.ts`, `src/lib/supabase/client.ts`, `src/lib/supabase/server.ts`, `src/lib/supabase/admin.ts` -- Implement env parsing, shared domain/state schemas, and Supabase SSR/admin clients -- Enforces strict role enums and server-only service-role boundary
+- [ ] `src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx`, `src/app/api/health/route.ts` -- Create minimal app shell and `/api/health` route -- Proves app boots and reports Supabase connectivity safely
+- [ ] `supabase/migrations/0001_init.sql` -- Author 6-table schema, `handle_new_user` patient trigger, `current_user_role()`, `book_appointment_slot` RPC, partial unique index, RLS policies, and private `clinic-files` storage bucket policies -- Satisfies `AD-1`..`AD-5` at database level
+- [ ] `supabase/seed.ts` -- Create idempotent seed creating `admin`, 2 `doctor` accounts, `pharmacy`, `lab`, `patient`, and sample open slots -- Enables immediate 5-role testing once `.env.local` is supplied
+- [ ] `tests/domain-and-migration.test.ts` -- Write unit tests covering domain schemas, `/api/health` behavior, and `0001_init.sql` invariant checks -- Verifies Story 1.1 offline and guards against regressions
+
+**Acceptance Criteria:**
+- Given the scaffolded codebase, when `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` run, then all four exit `0` with zero errors.
+- Given `supabase/migrations/0001_init.sql`, when inspected or applied to PostgreSQL, then all 6 tables have RLS enabled, `handle_new_user` forces `patient`, `uniq_active_appointment_per_slot` + `book_appointment_slot` lock slots atomically, and `clinic-files` is private.
+- Given valid Supabase credentials in `.env.local` with `0001_init.sql` applied, when `npm run seed` runs, then demo accounts for all 5 roles (including 2 doctors) and sample slots are provisioned idempotently.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+- Keep `src/lib/supabase/admin.ts` guarded so importing it in client components fails clearly (`typeof window !== 'undefined'` check + server-only usage).
+- Because `supabase` CLI and Docker are not active locally, `0001_init.sql` is written cleanly so it can be pasted directly into the Supabase Cloud SQL Editor or applied with `npx supabase db push`.
+
+## Verification
+
+**Commands:**
+- `npm run typecheck` -- expected: exits 0 with zero TypeScript errors
+- `npm run lint` -- expected: exits 0 with zero ESLint errors
+- `npm test` -- expected: all Vitest suites in `tests/` pass
+- `npm run build` -- expected: Next.js production build completes cleanly
+
+**Manual checks (HITL when connecting live Supabase):**
+- Copy `.env.example` to `.env.local` with Supabase Cloud project credentials, run `supabase/migrations/0001_init.sql` in Supabase SQL Editor, run `npm run seed`, and verify `GET /api/health` returns `dbReachable: true`.

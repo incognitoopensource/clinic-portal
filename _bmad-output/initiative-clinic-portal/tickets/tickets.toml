@@ -1,0 +1,48 @@
+# Initiative Epics for clinic-portal (build order)
+
+[[epic]]
+id = 1
+slug = "epic-foundation-auth-portals"
+title = "Foundation, Auth & Role-Based Portals"
+description = "Next.js + Supabase foundation, core RLS schema, Email+Password auth, and role-routed portals work end-to-end for all 5 roles."
+covers = ["R1"]
+
+[[epic]]
+id = 2
+slug = "epic-admin-slot-management"
+title = "Admin Slot & Appointment Management"
+description = "Admin creates/manages multi-doctor slots, provisions staff roles, and assigns or cancels patient appointments."
+covers = ["R2"]
+after = [{ epic = 1, needs = "profiles/slots/appointments schema, role auth guard, and admin portal shell" }]
+
+[[epic]]
+id = 3
+slug = "epic-patient-booking-upload"
+title = "Patient Booking & History / Prescription Upload"
+description = "Patients browse open doctor slots, book atomically, enter medical history, and upload prior prescriptions privately."
+covers = ["R3"]
+after = [{ epic = 1, needs = "patient auth, RLS, and private Storage bucket" }, { epic = 2, needs = "available doctor slots" }]
+
+[[epic]]
+id = 4
+slug = "epic-doctor-consultation"
+title = "Doctor Consultation Workspace"
+description = "Doctors review patient history and uploaded prescriptions, record clinical observations, and issue pharmacy and lab orders."
+covers = ["R4"]
+after = [{ epic = 3, needs = "booked appointments with patient history and attachments" }]
+
+[[epic]]
+id = 5
+slug = "epic-pharmacy-lab-fulfillment"
+title = "Pharmacy & Lab Fulfillment Workflows"
+description = "Pharmacy dispenses and delivers medication orders and Lab processes tests with notes and report uploads synced back to Doctor and Patient."
+covers = ["R5"]
+after = [{ epic = 4, needs = "pharmacy_orders and lab_orders created by doctor" }]
+
+[[epic]]
+id = 6
+slug = "epic-verification-deploy"
+title = "Verification, Seed Tooling & Free-Tier Deployment"
+description = "Automated tests, mobile UX polish, demo seed verification, and $0/mo Vercel + Supabase deployment readiness."
+covers = ["R6"]
+after = [{ epic = 5, needs = "complete 5-role end-to-end clinic workflow" }]

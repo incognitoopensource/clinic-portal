@@ -1,0 +1,27 @@
+# Sprint 1 Stories for E02: Admin Slot & Appointment Management
+
+[[entry]]
+id = 1
+type = "story"
+title = "Admin manages doctor slots and staff role provisioning"
+description = "Admin views all registered users, assigns or promotes staff roles (doctor, pharmacy, lab, admin), and creates, blocks, or deletes availability slots for any doctor."
+verify = "Admin promotes a user to doctor, generates slots for that doctor, and blocks/unblocks a slot while non-admins are rejected."
+covers = ["R1", "R2"]
+after = ["1.2"]
+hitl = false
+risk = "low"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-1, AD-2, AD-5)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Admin assigns patients to slots and manages cancellations"
+description = "Admin filters all clinic appointments by doctor, date, and status, atomically assigns a patient to an open slot, and reschedules or cancels bookings."
+verify = "Admin assigns a patient to an available slot, cancels it to restore slot availability, and double-booking an occupied slot fails cleanly."
+covers = ["R3"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-3, AD-5)"]
+refine = true
