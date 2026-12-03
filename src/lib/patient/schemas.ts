@@ -24,3 +24,35 @@ export const cancelAppointmentInputSchema = z.object({
 export type CancelAppointmentInput = z.input<
   typeof cancelAppointmentInputSchema
 >;
+
+export const uploadPrescriptionInputSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+});
+
+export type UploadPrescriptionInput = z.input<
+  typeof uploadPrescriptionInputSchema
+>;
+
+export const deleteAttachmentInputSchema = z.object({
+  attachmentId: z.string().uuid("Select a valid attachment."),
+});
+
+export type DeleteAttachmentInput = z.input<
+  typeof deleteAttachmentInputSchema
+>;
+
+export const attachmentSignedUrlInputSchema = z.object({
+  attachmentId: z.string().uuid("Select a valid attachment."),
+});
+
+export type AttachmentSignedUrlInput = z.input<
+  typeof attachmentSignedUrlInputSchema
+>;
+
+export const labReportSignedUrlInputSchema = z.object({
+  labOrderId: z.string().uuid("Select a valid lab order."),
+});
+
+export type LabReportSignedUrlInput = z.input<
+  typeof labReportSignedUrlInputSchema
+>;

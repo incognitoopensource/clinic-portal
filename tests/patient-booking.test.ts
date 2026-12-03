@@ -471,6 +471,13 @@ describe("PatientPortalPage server loader", () => {
       limit: vi.fn().mockResolvedValue({ data: [appointment], error: null }),
     };
 
+    const emptyPatientQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+
     let slotCall = 0;
     const from = vi.fn((table: string) => {
       if (table === "profiles") return doctorsQuery;
@@ -479,6 +486,13 @@ describe("PatientPortalPage server loader", () => {
         return slotCall === 1 ? openSlotsQuery : referencedSlotsQuery;
       }
       if (table === "appointments") return appointmentsQuery;
+      if (
+        table === "appointment_attachments" ||
+        table === "pharmacy_orders" ||
+        table === "lab_orders"
+      ) {
+        return emptyPatientQuery;
+      }
       throw new Error(`Unexpected table: ${table}`);
     });
 

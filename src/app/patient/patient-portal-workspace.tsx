@@ -12,10 +12,19 @@ import { useHasMounted } from "@/lib/admin/use-has-mounted";
 import {
   bookPatientSlotAction,
   cancelPatientAppointmentAction,
+  deletePatientAttachmentAction,
+  getPatientAttachmentSignedUrlAction,
+  getPatientLabReportSignedUrlAction,
+  uploadPatientPrescriptionAction,
 } from "@/lib/patient/actions";
 import type {
   Appointment,
+  AppointmentAttachment,
   AppointmentStatus,
+  LabOrder,
+  LabOrderStatus,
+  PharmacyOrder,
+  PharmacyOrderStatus,
   Profile,
   Slot,
 } from "@/lib/types/domain";
@@ -26,6 +35,9 @@ export interface PatientPortalWorkspaceProps {
   availableSlots: Slot[];
   appointments: Appointment[];
   appointmentSlots: Slot[];
+  attachments?: AppointmentAttachment[];
+  pharmacyOrders?: PharmacyOrder[];
+  labOrders?: LabOrder[];
   loadError?: string | null;
 }
 
@@ -50,12 +62,49 @@ const STATUS_SORT_WEIGHT: Record<AppointmentStatus, number> = {
   cancelled: 3,
 };
 
+const PHARMACY_STATUS_LABELS: Record<PharmacyOrderStatus, string> = {
+  pending: "Pending",
+  preparing: "Preparing",
+  delivered: "Delivered",
+};
+
+const PHARMACY_STATUS_CLASSES: Record<PharmacyOrderStatus, string> = {
+  pending: "bg-amber-50 text-amber-800 ring-amber-200",
+  preparing: "bg-indigo-50 text-indigo-800 ring-indigo-200",
+  delivered: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+};
+
+const LAB_STATUS_LABELS: Record<LabOrderStatus, string> = {
+  ordered: "Ordered",
+  sample_collected: "Sample collected",
+  completed: "Completed",
+};
+
+const LAB_STATUS_CLASSES: Record<LabOrderStatus, string> = {
+  ordered: "bg-amber-50 text-amber-800 ring-amber-200",
+  sample_collected: "bg-indigo-50 text-indigo-800 ring-indigo-200",
+  completed: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+};
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function PatientPortalWorkspace({
   patientName,
   doctors,
   availableSlots,
   appointments,
   appointmentSlots,
+  attachments = [],
+  pharmacyOrders = [],
+  labOrders = [],
   loadError = null,
 }: PatientPortalWorkspaceProps) {
   const router = useRouter();
@@ -74,6 +123,11 @@ export function PatientPortalWorkspace({
     useState<Slot[]>(appointmentSlots);
   const [knownSlots, setKnownSlots] = useState<Slot[]>(appointmentSlots);
 
+  const [prevAttachments, setPrevAttachments] =
+    useState<AppointmentAttachment[]>(attachments);
+  const [myAttachments, setMyAttachments] =
+    useState<AppointmentAttachment[]>(attachments);
+
   if (availableSlots !== prevAvailableSlots) {
     setPrevAvailableSlots(availableSlots);
     setOpenSlots(availableSlots);
@@ -86,6 +140,10 @@ export function PatientPortalWorkspace({
     setPrevAppointmentSlots(appointmentSlots);
     setKnownSlots(appointmentSlots);
   }
+  if (attachments !== prevAttachments) {
+    setPrevAttachments(attachments);
+    setMyAttachments(attachments);
+  }
 
   const [doctorFilter, setDoctorFilter] = useState<string>("all");
   const [dateFilter, setDateFilter] = useState<string>("");
@@ -96,6 +154,15 @@ export function PatientPortalWorkspace({
   const [isBooking, startBooking] = useTransition();
 
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [uploadingAppointmentIds, setUploadingAppointmentIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [deletingAttachmentIds, setDeletingAttachmentIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [openingFileIds, setOpeningFileIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [feedback, setFeedback] = useState<{
@@ -172,6 +239,36 @@ export function PatientPortalWorkspace({
     () => myAppointments.filter((a) => a.status === "scheduled").length,
     [myAppointments],
   );
+
+  const attachmentsByAppointment = useMemo(() => {
+    const map = new Map<string, AppointmentAttachment[]>();
+    for (const attachment of myAttachments) {
+      const list = map.get(attachment.appointment_id) ?? [];
+      list.push(attachment);
+      map.set(attachment.appointment_id, list);
+    }
+    return map;
+  }, [myAttachments]);
+
+  const pharmacyOrdersByAppointment = useMemo(() => {
+    const map = new Map<string, PharmacyOrder[]>();
+    for (const order of pharmacyOrders) {
+      const list = map.get(order.appointment_id) ?? [];
+      list.push(order);
+      map.set(order.appointment_id, list);
+    }
+    return map;
+  }, [pharmacyOrders]);
+
+  const labOrdersByAppointment = useMemo(() => {
+    const map = new Map<string, LabOrder[]>();
+    for (const order of labOrders) {
+      const list = map.get(order.appointment_id) ?? [];
+      list.push(order);
+      map.set(order.appointment_id, list);
+    }
+    return map;
+  }, [labOrders]);
 
   function handleSelectSlot(slotId: string) {
     setSelectedSlotId(slotId);
@@ -262,6 +359,113 @@ export function PatientPortalWorkspace({
       setCancellingIds((prev) => {
         const next = new Set(prev);
         next.delete(appointment.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleUploadPrescription(
+    event: React.FormEvent<HTMLFormElement>,
+    appointmentId: string,
+  ) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    formData.set("appointmentId", appointmentId);
+
+    setFeedback(null);
+    setUploadingAppointmentIds((prev) => new Set(prev).add(appointmentId));
+
+    try {
+      const result = await uploadPatientPrescriptionAction(formData);
+      if (!result.ok) {
+        setFeedback({ type: "error", message: result.error });
+        return;
+      }
+
+      setMyAttachments((prev) => [result.data, ...prev]);
+      form.reset();
+      setFeedback({
+        type: "success",
+        message: `Uploaded "${result.data.file_name}" to your appointment.`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Unable to upload prescription file right now. Please try again.",
+      });
+    } finally {
+      setUploadingAppointmentIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appointmentId);
+        return next;
+      });
+    }
+  }
+
+  async function handleDeleteAttachment(attachment: AppointmentAttachment) {
+    setFeedback(null);
+    setDeletingAttachmentIds((prev) => new Set(prev).add(attachment.id));
+
+    try {
+      const result = await deletePatientAttachmentAction({
+        attachmentId: attachment.id,
+      });
+      if (!result.ok) {
+        setFeedback({ type: "error", message: result.error });
+        router.refresh();
+        return;
+      }
+
+      setMyAttachments((prev) =>
+        prev.filter((item) => item.id !== attachment.id),
+      );
+      setFeedback({
+        type: "success",
+        message: `Removed "${attachment.file_name}".`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Unable to delete attachment right now. Please try again.",
+      });
+    } finally {
+      setDeletingAttachmentIds((prev) => {
+        const next = new Set(prev);
+        next.delete(attachment.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleOpenSignedFile(
+    key: string,
+    fetchSignedUrl: () => Promise<
+      { ok: true; data: { signedUrl: string } } | { ok: false; error: string }
+    >,
+  ) {
+    setFeedback(null);
+    setOpeningFileIds((prev) => new Set(prev).add(key));
+
+    try {
+      const result = await fetchSignedUrl();
+      if (!result.ok) {
+        setFeedback({ type: "error", message: result.error });
+        return;
+      }
+
+      window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Unable to open file right now. Please try again.",
+      });
+    } finally {
+      setOpeningFileIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
         return next;
       });
     }
@@ -594,6 +798,18 @@ export function PatientPortalWorkspace({
                   const doctor = doctorMap.get(appointment.doctor_id);
                   const slot = slotMap.get(appointment.slot_id);
                   const isCancelling = cancellingIds.has(appointment.id);
+                  const canManageAttachments =
+                    appointment.status === "scheduled" ||
+                    appointment.status === "in_progress";
+                  const isUploading = uploadingAppointmentIds.has(
+                    appointment.id,
+                  );
+                  const appointmentAttachments =
+                    attachmentsByAppointment.get(appointment.id) ?? [];
+                  const appointmentPharmacyOrders =
+                    pharmacyOrdersByAppointment.get(appointment.id) ?? [];
+                  const appointmentLabOrders =
+                    labOrdersByAppointment.get(appointment.id) ?? [];
 
                   return (
                     <article
@@ -657,6 +873,222 @@ export function PatientPortalWorkspace({
                           </span>{" "}
                           {appointment.doctor_observations}
                         </p>
+                      ) : null}
+
+                      {(canManageAttachments ||
+                        appointmentAttachments.length > 0) ? (
+                        <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Prior Prescriptions
+                          </p>
+
+                          {appointmentAttachments.length > 0 ? (
+                            <ul className="space-y-1.5">
+                              {appointmentAttachments.map((attachment) => {
+                                const isDeleting = deletingAttachmentIds.has(
+                                  attachment.id,
+                                );
+                                const isOpening = openingFileIds.has(
+                                  `att:${attachment.id}`,
+                                );
+
+                                return (
+                                  <li
+                                    key={attachment.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate font-medium text-slate-800">
+                                        {attachment.file_name}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500">
+                                        {formatFileSize(attachment.size_bytes)}
+                                      </p>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={isOpening || isDeleting}
+                                        onClick={() =>
+                                          handleOpenSignedFile(
+                                            `att:${attachment.id}`,
+                                            () =>
+                                              getPatientAttachmentSignedUrlAction(
+                                                {
+                                                  attachmentId: attachment.id,
+                                                },
+                                              ),
+                                          )
+                                        }
+                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                                      >
+                                        {isOpening ? "Opening..." : "View"}
+                                      </button>
+                                      {canManageAttachments ? (
+                                        <button
+                                          type="button"
+                                          disabled={isDeleting || isOpening}
+                                          onClick={() =>
+                                            handleDeleteAttachment(attachment)
+                                          }
+                                          className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                                        >
+                                          {isDeleting ? "Deleting..." : "Delete"}
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : (
+                            <p className="text-xs text-slate-500">
+                              No prior prescriptions uploaded yet.
+                            </p>
+                          )}
+
+                          {canManageAttachments ? (
+                            <form
+                              onSubmit={(event) =>
+                                handleUploadPrescription(event, appointment.id)
+                              }
+                              className="flex flex-wrap items-center gap-2 pt-1"
+                            >
+                              <input
+                                type="file"
+                                name="file"
+                                required
+                                accept=".pdf,image/png,image/jpeg,image/webp"
+                                disabled={isUploading}
+                                aria-label={`Upload prior prescription for appointment with ${doctor?.full_name ?? "Clinic Doctor"}`}
+                                className="min-w-0 flex-1 text-xs text-slate-600 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+                              />
+                              <button
+                                type="submit"
+                                disabled={isUploading}
+                                className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {isUploading ? "Uploading..." : "Upload Rx"}
+                              </button>
+                            </form>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {appointmentPharmacyOrders.length > 0 ? (
+                        <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Pharmacy Orders
+                          </p>
+                          <div className="space-y-2">
+                            {appointmentPharmacyOrders.map((order) => (
+                              <div
+                                key={order.id}
+                                className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium text-slate-800">
+                                    Prescription Medications
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${PHARMACY_STATUS_CLASSES[order.status]}`}
+                                  >
+                                    {PHARMACY_STATUS_LABELS[order.status]}
+                                  </span>
+                                </div>
+                                <ul className="mt-1.5 space-y-1 text-slate-700">
+                                  {order.items.map((item, idx) => (
+                                    <li key={`${order.id}-item-${idx}`}>
+                                      <span className="font-medium text-slate-900">
+                                        {item.medicineName}
+                                      </span>{" "}
+                                      · {item.dosage} · {item.frequency} ·{" "}
+                                      {item.duration}
+                                      {item.instructions
+                                        ? ` (${item.instructions})`
+                                        : ""}
+                                    </li>
+                                  ))}
+                                </ul>
+                                {order.notes ? (
+                                  <p className="mt-1 text-[11px] text-slate-500">
+                                    Note: {order.notes}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {appointmentLabOrders.length > 0 ? (
+                        <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                          <p className="text-xs font-semibold text-slate-800">
+                            Lab Orders
+                          </p>
+                          <div className="space-y-2">
+                            {appointmentLabOrders.map((order) => {
+                              const isOpeningReport = openingFileIds.has(
+                                `lab:${order.id}`,
+                              );
+                              return (
+                                <div
+                                  key={order.id}
+                                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-slate-900">
+                                      {order.test_name}
+                                    </span>
+                                    <span
+                                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${LAB_STATUS_CLASSES[order.status]}`}
+                                    >
+                                      {LAB_STATUS_LABELS[order.status]}
+                                    </span>
+                                  </div>
+                                  {order.clinical_notes ? (
+                                    <p className="mt-1 text-slate-600">
+                                      <span className="font-medium text-slate-700">
+                                        Clinical notes:
+                                      </span>{" "}
+                                      {order.clinical_notes}
+                                    </p>
+                                  ) : null}
+                                  {order.result_notes ? (
+                                    <p className="mt-1 text-slate-700">
+                                      <span className="font-medium text-slate-900">
+                                        Result notes:
+                                      </span>{" "}
+                                      {order.result_notes}
+                                    </p>
+                                  ) : null}
+                                  {order.report_storage_path ? (
+                                    <div className="mt-2">
+                                      <button
+                                        type="button"
+                                        disabled={isOpeningReport}
+                                        onClick={() =>
+                                          handleOpenSignedFile(
+                                            `lab:${order.id}`,
+                                            () =>
+                                              getPatientLabReportSignedUrlAction(
+                                                { labOrderId: order.id },
+                                              ),
+                                          )
+                                        }
+                                        className="rounded-md border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+                                      >
+                                        {isOpeningReport
+                                          ? "Opening report..."
+                                          : "View Report"}
+                                      </button>
+                                    </div>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       ) : null}
 
                       {appointment.status === "scheduled" ? (
