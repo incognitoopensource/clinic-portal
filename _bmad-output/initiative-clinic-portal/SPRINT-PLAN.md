@@ -22,8 +22,10 @@ updated: "2026-12-03"
 | **Sprint 2** | `E04` | `4.1` | [Doctor views consultation queue, patient Rx files, and records observations](tickets/epic-doctor-consultation/tickets/story-doctor-views-consultation-queue-patient-rx-files-and-records.md) | `done` | `done` (`a1ec394`) | Doctor queue, signed-URL Rx viewer, status transitions, observations; review patches applied |
 | **Sprint 2** | `E04` | `4.2` | [Doctor issues structured pharmacy and lab orders](tickets/epic-doctor-consultation/tickets/story-doctor-issues-structured-pharmacy-and-lab-orders.md) | `done` | `done` (`347510f`) | Structured pharmacy/lab orders, signed lab report URLs, `0007_guard_order_active_appointment.sql` pushed to Supabase; review patches applied |
 | **Sprint 3** | `E05` | `5.1` | [Pharmacy staff fulfill medication orders](tickets/epic-pharmacy-lab-fulfillment/tickets/story-pharmacy-staff-fulfill-medication-orders.md) | `done` | `done` (`b61c2ce`, review `c75c459`) | Clinic-wide `/pharmacy` queue; `pending` → `preparing` → `delivered`; status reflected in Doctor/Patient portals |
-| **Sprint 3** | `E05` | `5.2` | [Lab staff collect samples, record results, and upload reports](tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports.md) | `done` | `done` (`ce1978c`, review `c75c459`) | `/lab` queue; `sample_collected` → results + private report → `completed`; `0008` guard trigger; signed-URL report |
-| **Sprint 3** | `E06` | `—` | [Verification, Seed Tooling & Free-Tier Deployment](tickets/epic-verification-deploy/epic-verification-deploy.md) | `unrefined` | `—` | Refined & sliced after `E05` |
+| **Sprint 3** | `E05` | `5.2` | [Lab staff collect samples, record results, and upload reports](tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports.md) | `done` | `done` (`ce1978c`, review `c75c459`) | `/lab` queue; `sample_collected` → results + private report → `completed`; `0008` guard verified live in `E06`; signed-URL report |
+| **Sprint 3** | `E06` | `6.1` | [Cross-role lifecycle verification suite and build-health gate](tickets/epic-verification-deploy/tickets/story-cross-role-lifecycle-verification-suite.md) | `done` | `done` (`9cd5045`) | One lifecycle suite + `npm run verify`; live RLS/Storage 2/2 with `RUN_LIVE_DB_TESTS=1` |
+| **Sprint 3** | `E06` | `6.2` | [Verified five-role demo seed with a bookable visit](tickets/epic-verification-deploy/tickets/story-verified-five-role-demo-seed.md) | `done` | `done` (`9cd5045`) | Demo visit booked via `book_appointment_slot`; `seed:check` 17/17 `ok` live; re-seed left it untouched |
+| **Sprint 3** | `E06` | `6.3` | [Mobile polish, installable shell, and 15-minute free-tier deploy guide](tickets/epic-verification-deploy/tickets/story-mobile-polish-installable-shell-and-deploy-guide.md) | `done` | `done` (`9cd5045`) | 16px/44px rules incl. link actions, manifest + icons, README runbook with security/backup guidance |
 
 ---
 
@@ -43,9 +45,29 @@ updated: "2026-12-03"
   - [x] `4.1` Doctor views consultation queue, patient Rx files, and records observations — *done (`a1ec394`)*
   - [x] `4.2` Doctor issues structured pharmacy and lab orders — *done (`347510f`, review patches applied & `0007` pushed to Supabase)*
 
-## Sprint 3 — Pharmacy, Lab Fulfillment & Free-Tier Deploy (`E05` + `E06`) — *In Progress (E05 done; E06 next)*
+## Sprint 3 — Pharmacy, Lab Fulfillment & Free-Tier Deploy (`E05` + `E06`) — *Done (5/5)*
 - **Goal:** Pharmacy and Lab complete their order queues (including PDF/image lab report uploads visible to Doctor & Patient), full E2E verification passes, and the prototype is ready to deploy on Vercel + Supabase Free Tier (`$0/mo`).
-- **Epics:** `epic-pharmacy-lab-fulfillment` *(done — `5.1`/`5.2` built, thoroughly reviewed, and committed)*, `epic-verification-deploy` *(unrefined — refine & slice next; owns applying `0008` and the manual lifecycle pass)*.
+- **Epics:** `epic-pharmacy-lab-fulfillment` *(done — `5.1`/`5.2` built, reviewed, committed)*, `epic-verification-deploy` *(done — refined into `6.1`–`6.3`, reviewed, live-verified, committed `9cd5045`)*.
 - **Progress:**
   - [x] `5.1` Pharmacy staff fulfill medication orders — *done (`b61c2ce`, review `c75c459`)*
-  - [x] `5.2` Lab staff collect samples, record results, and upload reports — *done (`ce1978c`, review `c75c459`; `0008` pending live apply in `E06`)*
+  - [x] `5.2` Lab staff collect samples, record results, and upload reports — *done (`ce1978c`, review `c75c459`; `0008` verified live in `E06`)*
+  - [x] `6.1` Cross-role lifecycle verification suite and build-health gate — *done (`9cd5045`, review patches applied)*
+  - [x] `6.2` Verified five-role demo seed with a bookable visit — *done (`9cd5045`, verified against Supabase)*
+  - [x] `6.3` Mobile polish, installable shell, and 15-minute free-tier deploy guide — *done (`9cd5045`, review patches applied)*
+
+---
+
+## Verification & Deployment Status (2026-12-03)
+
+| Check | Result |
+| :--- | :--- |
+| `npm run verify` | exit 0 — typecheck, lint, **239 tests passed** (2 live tests skipped by default), production build green |
+| Live RLS / Storage (`RUN_LIVE_DB_TESTS=1`) | **2/2 passed** against project `qpaglrpaalgfcfjqvlwi` — signup role, atomic booking + refusal, slot release, order isolation, private bucket, refused foreign upload |
+| `npm run seed` / `npm run seed:check` | demo visit created through `book_appointment_slot`; all 17 readiness lines `ok`; a second run left it untouched (exactly 1 appointment / 1 pharmacy order / 1 lab order) |
+| `0008` lab completion guard | verified live — completing without results is refused (`P0001`) |
+| Code review (`bmad-code-review`) | 58 findings → 6 decisions, **27 patches applied**, 3 deferred, 10 rejected |
+| Ticket tree | **13/13 done**, no drift or problems |
+
+- **Repository:** <https://github.com/incognitoopensource/clinic-portal> (`main` at `9cd5045`)
+- **Deploy target:** Vercel + Supabase Free Tier; runbook in [`README.md`](../../README.md)
+- **Remaining:** phone-layout check on a physical device (rules pinned as a CSS contract), and the 3 deferred documentation items in [deferred-work.md](deferred-work.md).
