@@ -1,0 +1,53 @@
+name: Keep-alive
+
+# A Supabase Free project pauses after 7 days with no activity. `/api/health`
+# runs a real query against `profiles`, so a ping counts as activity and also
+# fails loudly when the deployed app or database is unhealthy.
+on:
+  schedule:
+    # Monday and Thursday, 06:00 UTC: at most 4 days between pings.
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: ping
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check /api/health
+        env:
+          # Override with a repository variable if the production URL changes.
+          HEALTH_BASE_URL: ${{ vars.HEALTH_BASE_URL || 'https://clinic-portal-ruddy.vercel.app' }}
+        run: |
+          set -euo pipefail
+          body_file="$RUNNER_TEMP/health.json"
+
+          for attempt in 1 2 3; do
+            # The first request after a pause wakes the project, so allow for a
+            # slow response and retry before declaring failure.
+            status="$(curl -sS -o "$body_file" -w '%{http_code}' \
+              --max-time 30 "$HEALTH_BASE_URL/api/health" 2>/dev/null)" || status="000"
+            echo "attempt $attempt: HTTP $status"
+
+            if [ "$status" = "200" ] && grep -q '"dbReachable":true' "$body_file"; then
+              cat "$body_file"
+              echo
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              sleep 15
+            fi
+          done
+
+          echo "health check failed after 3 attempts"
+          cat "$body_file" 2>/dev/null || true
+          exit 1

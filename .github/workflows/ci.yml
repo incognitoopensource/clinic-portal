@@ -1,0 +1,40 @@
+name: CI
+
+# The same gate `npm run verify` runs on your machine. Vercel still owns the
+# deploy, but a red CI run must block a pull request from reaching `main`.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # typecheck -> lint -> tests -> production build, stopping at the first
+      # failure. No Supabase secrets are needed: the build is env-free and the
+      # live RLS suite only runs when RUN_LIVE_DB_TESTS=1 is set explicitly.
+      - name: Typecheck, lint, test, build
+        run: npm run verify

@@ -29,6 +29,7 @@ Small Clinic Appointment, Consultation, Pharmacy & Lab Portal — a 5-role web a
 
 - **BMAD Ticket Status:** `uv run _bmad/method/scripts/tickets.py status`
 - **Typecheck / Lint / Test / Build / Dev / Seed:** `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run dev`, `npm run seed`
+- **CI:** `.github/workflows/ci.yml` runs `npm run verify` on PRs and on `main`; the `verify` check is required, so a local green run is what reviewers will see
 
 ## Workflow rules
 

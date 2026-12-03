@@ -7,6 +7,8 @@ the in-house pharmacy and lab fulfil those orders. Built with **Next.js
 (TypeScript) + Tailwind CSS + Supabase** and sized to run on the **Vercel Hobby**
 and **Supabase Free** tiers at **$0/month**.
 
+[![CI](https://github.com/incognitoopensource/clinic-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/incognitoopensource/clinic-portal/actions/workflows/ci.yml)
+
 > **Free-tier scope.** Vercel Hobby is licensed for personal, non-commercial
 > use. Treat this deployment as a demo or evaluation: a paying clinic needs a
 > Vercel Pro plan (or self-hosting) and, for the database, the Supabase plan
@@ -146,6 +148,11 @@ That runs, in order and stopping at the first failure:
 3. `npm test` — unit, action, render, and lifecycle suites
 4. `npm run build`
 
+CI runs the same command on every pull request and every push to `main`
+(`.github/workflows/ci.yml`), using the Node version from `.nvmrc`. The `verify`
+check is required on `main`, so a red run blocks the merge even when Vercel's
+build would still pass.
+
 `tests/e2e-lifecycle.test.ts` parses one visit's rows across the five role
 surfaces, checks every transition in the chain, and proves each role module
 refuses the other four while its own role's action succeeds. The phone rules —
@@ -175,7 +182,11 @@ RUN_LIVE_DB_TESTS=1 npm test -- tests/supabase-rls.integration.test.ts
 2. In Vercel, **Add New → Project** and import the repository. Framework preset
    **Next.js** is detected; leave the build command as `npm run build`.
 3. Add the same three environment variables under **Project → Settings →
-   Environment Variables** for Production, Preview, and Development.
+   Environment Variables**, scoped to **Production only**. `SUPABASE_SERVICE_ROLE_KEY`
+   bypasses RLS, so a preview deployment must never receive it: leaving Preview
+   unset makes previews build but fail at runtime, which is the safe default
+   with a single live database. Working previews need a separate Supabase
+   project seeded with demo data.
 4. Apply migrations `0001`–`0008` to the Supabase project the variables point
    at (step 3), then seed it once with `npm run seed` from your machine.
 5. Deploy. Open the HTTPS URL on a phone and a desktop browser.
@@ -218,9 +229,10 @@ unreachable, so it doubles as a uptime check and as the free-tier keep-alive.
   charges for care is commercial use and needs a paid Vercel plan or
   self-hosting.
 - **Pause caveat:** a free Supabase project pauses after **7 days with no
-  activity**. During clinic use that never happens. If the site will sit idle,
-  open `/api/health` (or the portal) weekly; the first request wakes the project
-  and may take a few seconds.
+  activity**. `.github/workflows/keep-alive.yml` pings `/api/health` every
+  Monday and Thursday, which runs a real query and keeps the project awake.
+  GitHub disables scheduled workflows after 60 days without repository
+  activity, so re-enable it from the Actions tab after a long quiet period.
 - **Uploads:** prior prescriptions and lab reports are capped at 10 MB each and
   live only in the private `clinic-files` bucket, opened through short-lived
   signed URLs.
@@ -237,7 +249,7 @@ unreachable, so it doubles as a uptime check and as the free-tier keep-alive.
 | Login says invalid credentials for a demo account | Run `npm run seed` again; demo users are created with a confirmed email |
 | Signed-in user lands on the wrong portal | The profile role drives the redirect; fix the role under `/admin/staff` |
 | “Row level security” error on a write | The caller's role or ownership does not match the policy — use the portal for that role |
-| Free project is slow on the first request | It was paused; wait for the wake-up and keep `/api/health` on a weekly check |
+| Free project is slow on the first request | It was paused; wait for the wake-up. The scheduled keep-alive workflow prevents this after it runs once |
 
 ---
 
@@ -246,6 +258,7 @@ unreachable, so it doubles as a uptime check and as the free-tier keep-alive.
 ```
 src/app/                 Routes: (auth), admin, doctor, patient, pharmacy, lab, api/health; manifest.ts + layout metadata for the installable shell
 src/proxy.ts             Session refresh and role-aware request handling for Next.js
+.github/workflows/       CI verify gate (`ci.yml`) and Supabase keep-alive (`keep-alive.yml`)
 src/components/          Portal shell and shared UI
 src/lib/                 Auth guards, Server Actions, Zod schemas, domain types
 supabase/migrations/     Schema, RLS, triggers, RPCs, Storage policies (0001–0008)
