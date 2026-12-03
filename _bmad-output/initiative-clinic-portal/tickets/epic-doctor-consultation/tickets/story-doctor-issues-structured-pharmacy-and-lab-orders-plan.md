@@ -3,7 +3,7 @@ title: 'Doctor issues structured pharmacy and lab orders'
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '7cb7ccd57d3f5f549e8103221b7abafaee5e7a84'
 route: full
 route_source: auto
