@@ -1,0 +1,27 @@
+# Sprint 2 Stories for E04: Doctor Consultation Workspace
+
+[[entry]]
+id = 1
+type = "story"
+title = "Doctor views consultation queue, patient Rx files, and records observations"
+description = "Doctor views their own scheduled/active/completed appointments in /doctor, opens patient history and prior Rx attachments via signed URLs, advances consultation status, and saves clinical observations."
+verify = "Doctor sees only their own appointments, opens a patient's uploaded Rx file via signed URL, starts a scheduled visit, saves observations, and completes the consultation."
+covers = ["R1", "R2"]
+after = ["3.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-4, AD-5, AD-6)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Doctor issues structured pharmacy and lab orders"
+description = "Doctor creates structured medication orders (pharmacy_orders) and diagnostic test orders (lab_orders) for active consultations and views live order statuses and signed lab report links on the appointment."
+verify = "Doctor submits a multi-item medication order and a lab test order on an active consultation, sees both orders listed with initial statuses, and non-owning doctors are rejected."
+covers = ["R3"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-4, AD-6)"]
+refine = true

@@ -3,7 +3,7 @@ title: "Patient browses doctor slots and books appointments atomically"
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'a3f827fe524bc45e139d816a36dc339cdbb00b87'
 route: full
 route_source: auto

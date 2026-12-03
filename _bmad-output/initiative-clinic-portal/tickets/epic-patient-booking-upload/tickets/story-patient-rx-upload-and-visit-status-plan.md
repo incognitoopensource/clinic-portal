@@ -3,7 +3,7 @@ title: "Patient uploads prior prescriptions and views order/lab updates"
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'd88179039b8bc6973da085135c67c2979047c751'
 route: full
 route_source: auto
