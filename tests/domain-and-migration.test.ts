@@ -397,6 +397,13 @@ describe("SQL migrations structural & review-hardening invariants", () => {
     path.resolve(process.cwd(), "supabase/migrations/0004_review_hardening.sql"),
     "utf8",
   );
+  const labCompletionSql = readFileSync(
+    path.resolve(
+      process.cwd(),
+      "supabase/migrations/0008_guard_lab_order_completion.sql",
+    ),
+    "utf8",
+  );
 
   it("defines all 6 core tables with RLS enabled and non-empty pharmacy items", () => {
     const tables = [
@@ -482,5 +489,39 @@ describe("SQL migrations structural & review-hardening invariants", () => {
         /REVOKE EXECUTE ON FUNCTION public\.guard_profile_update\(\) FROM PUBLIC, anon, authenticated;/,
       );
     }
+  });
+
+  it("guards lab completion and freezes results in migration 0008", () => {
+    expect(labCompletionSql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.guard_lab_order_completion\(\)/,
+    );
+    expect(labCompletionSql).toMatch(
+      /BEFORE INSERT OR UPDATE ON public\.lab_orders/,
+    );
+    expect(labCompletionSql).toMatch(
+      /CREATE TRIGGER trg_guard_lab_order_completion/,
+    );
+    expect(labCompletionSql).toMatch(/NEW\.status = 'completed'/);
+    expect(labCompletionSql).toMatch(/OLD\.status = 'completed'/);
+    expect(labCompletionSql).toMatch(/NEW\.result_notes ~ '\[\^\[:space:\]\]'/);
+    expect(labCompletionSql).toMatch(/btrim\(NEW\.report_storage_path\)/);
+    expect(labCompletionSql).toMatch(
+      /NEW\.result_notes IS DISTINCT FROM OLD\.result_notes/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.report_storage_path IS DISTINCT FROM OLD\.report_storage_path/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.report_file_name IS DISTINCT FROM OLD\.report_file_name/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.report_mime_type IS DISTINCT FROM OLD\.report_mime_type/,
+    );
+    expect(labCompletionSql).toMatch(/ERRCODE = 'P0001'/);
+    expect(labCompletionSql).toMatch(
+      /REVOKE EXECUTE ON FUNCTION public\.guard_lab_order_completion\(\) FROM PUBLIC, anon, authenticated;/,
+    );
+    expect(labCompletionSql).toMatch(/^BEGIN;/m);
+    expect(labCompletionSql).toMatch(/^COMMIT;/m);
   });
 });

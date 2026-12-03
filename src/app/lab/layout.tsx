@@ -16,7 +16,7 @@ export default async function LabPortalLayout({
       role="lab"
       accent="amber"
       profile={profile}
-      navItems={[{ label: "Overview", href: "/lab" }]}
+      navItems={[{ label: "Test queue", href: "/lab" }]}
     >
       {children}
     </PortalShell>

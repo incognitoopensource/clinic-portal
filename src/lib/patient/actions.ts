@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  sanitizeFileName,
+  validateClinicFileUpload,
+} from "@/lib/clinic-files";
+import {
   logPatientActionFailure,
   PATIENT_AUTH_ERROR,
   type PostgrestLikeError,
@@ -27,9 +31,6 @@ import {
   type AppointmentAttachment,
   appointmentAttachmentSchema,
   appointmentSchema,
-  clinicFileMimeTypeSchema,
-  type ClinicFileMimeType,
-  MAX_CLINIC_FILE_BYTES,
 } from "@/lib/types/domain";
 
 const APPOINTMENT_SELECT_COLUMNS =
@@ -39,7 +40,6 @@ const ATTACHMENT_SELECT_COLUMNS =
 
 const CLINIC_FILES_BUCKET = "clinic-files";
 const SIGNED_URL_TTL_SECONDS = 300;
-const MAX_SANITIZED_FILENAME_LENGTH = 120;
 
 const SLOT_CONFLICT_ERROR =
   "Another booking just took that slot. Refresh and choose another slot.";
@@ -265,98 +265,6 @@ export async function cancelPatientAppointmentAction(
   }
 }
 
-function sanitizeFileName(rawName: string): string {
-  const baseName = rawName.split(/[/\\]/).pop() ?? "";
-  const sanitized = baseName
-    .replace(/[^a-zA-Z0-9._-]/g, "_")
-    .replace(/^[._-]+/, "")
-    .slice(0, MAX_SANITIZED_FILENAME_LENGTH);
-  return sanitized.length > 0 ? sanitized : "prescription";
-}
-
-function matchesMagicBytes(
-  bytes: Uint8Array,
-  mimeType: ClinicFileMimeType,
-): boolean {
-  switch (mimeType) {
-    case "application/pdf":
-      return (
-        bytes.length >= 5 &&
-        bytes[0] === 0x25 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x44 &&
-        bytes[3] === 0x46 &&
-        bytes[4] === 0x2d
-      );
-    case "image/png":
-      return (
-        bytes.length >= 8 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47 &&
-        bytes[4] === 0x0d &&
-        bytes[5] === 0x0a &&
-        bytes[6] === 0x1a &&
-        bytes[7] === 0x0a
-      );
-    case "image/jpeg":
-      return (
-        bytes.length >= 3 &&
-        bytes[0] === 0xff &&
-        bytes[1] === 0xd8 &&
-        bytes[2] === 0xff
-      );
-    case "image/webp":
-      return (
-        bytes.length >= 12 &&
-        bytes[0] === 0x52 &&
-        bytes[1] === 0x49 &&
-        bytes[2] === 0x46 &&
-        bytes[3] === 0x46 &&
-        bytes[8] === 0x57 &&
-        bytes[9] === 0x45 &&
-        bytes[10] === 0x42 &&
-        bytes[11] === 0x50
-      );
-  }
-}
-
-async function validateUploadFile(
-  entry: FormDataEntryValue | null,
-): Promise<
-  | { ok: true; file: File; mimeType: ClinicFileMimeType }
-  | { ok: false; error: string }
-> {
-  if (!(entry instanceof File)) {
-    return { ok: false, error: "Please select a prescription file to upload." };
-  }
-  if (entry.size <= 0) {
-    return {
-      ok: false,
-      error: "Selected file is empty. Please choose a valid prescription file.",
-    };
-  }
-  if (entry.size > MAX_CLINIC_FILE_BYTES) {
-    return { ok: false, error: "Prescription file must be 10 MB or smaller." };
-  }
-  const mimeParsed = clinicFileMimeTypeSchema.safeParse(entry.type);
-  if (!mimeParsed.success) {
-    return {
-      ok: false,
-      error: "Only PDF, PNG, JPEG, and WebP files are allowed.",
-    };
-  }
-  const headerBytes = new Uint8Array(await entry.slice(0, 12).arrayBuffer());
-  if (!matchesMagicBytes(headerBytes, mimeParsed.data)) {
-    return {
-      ok: false,
-      error: "File contents do not match an allowed PDF, PNG, JPEG, or WebP format.",
-    };
-  }
-  return { ok: true, file: entry, mimeType: mimeParsed.data };
-}
-
 async function rollbackStorageUpload(
   supabase: Awaited<ReturnType<typeof createClient>>,
   actorId: string,
@@ -430,7 +338,10 @@ export async function uploadPatientPrescriptionAction(
     };
   }
 
-  const fileCheck = await validateUploadFile(input.get("file"));
+  const fileCheck = await validateClinicFileUpload(
+    input.get("file"),
+    "prescription",
+  );
   if (!fileCheck.ok) {
     return fileCheck;
   }
