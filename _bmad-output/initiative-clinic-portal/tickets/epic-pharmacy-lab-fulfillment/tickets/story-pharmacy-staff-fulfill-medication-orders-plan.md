@@ -3,7 +3,7 @@ title: 'Pharmacy staff fulfill medication orders'
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'e093188e36e7e803ee3a92493be87aa2b468d697'
 route: full
 route_source: auto

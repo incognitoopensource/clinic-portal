@@ -1,6 +1,7 @@
 ---
 id: 5
 type: epic
+status: done
 title: "Pharmacy & Lab Fulfillment Workflows"
 parent: initiative-clinic-portal
 covers:

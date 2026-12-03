@@ -3,7 +3,7 @@ title: 'Lab staff collect samples, record results, and upload reports'
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'b61c2ce82fa6b4a2d5f6def59c60dd09d8d54453'
 route: full
 route_source: auto
