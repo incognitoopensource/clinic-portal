@@ -1,36 +1,152 @@
-import { PortalOverview } from "@/components/portal-shell";
+import { PatientPortalWorkspace } from "@/app/patient/patient-portal-workspace";
 import { requireRole } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import {
+  type Appointment,
+  appointmentSchema,
+  type Profile,
+  profileSchema,
+  type Slot,
+  slotSchema,
+} from "@/lib/types/domain";
 
 export const dynamic = "force-dynamic";
+
+const PROFILE_SELECT_COLUMNS =
+  "id, email, full_name, role, status, specialty, phone, created_at, updated_at";
+
+const SLOT_SELECT_COLUMNS =
+  "id, doctor_id, starts_at, ends_at, status, notes, created_by, created_at, updated_at";
+
+const APPOINTMENT_SELECT_COLUMNS =
+  "id, slot_id, patient_id, doctor_id, status, reason_for_visit, medical_history, doctor_observations, booked_by, created_at, updated_at";
+
+const DOCTOR_FETCH_LIMIT = 200;
+const SLOT_FETCH_LIMIT = 500;
+const APPOINTMENT_FETCH_LIMIT = 200;
+
+const PATIENT_LOAD_ERROR =
+  "Unable to load your patient portal data right now. Please refresh and try again.";
+const ROWS_SKIPPED_ERROR =
+  "Some records could not be verified and are hidden. Please refresh or contact clinic support.";
 
 export default async function PatientPortalPage() {
   const profile = await requireRole(["patient"]);
 
+  const doctors: Profile[] = [];
+  const availableSlots: Slot[] = [];
+  const appointments: Appointment[] = [];
+  const appointmentSlotsById = new Map<string, Slot>();
+  let loadError: string | null = null;
+  let skippedRows = 0;
+
+  try {
+    const supabase = await createClient();
+    const nowIso = new Date().toISOString();
+
+    const [doctorsResult, availableSlotsResult, appointmentsResult] =
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .select(PROFILE_SELECT_COLUMNS)
+          .eq("role", "doctor")
+          .eq("status", "active")
+          .order("full_name", { ascending: true })
+          .limit(DOCTOR_FETCH_LIMIT),
+        supabase
+          .from("slots")
+          .select(SLOT_SELECT_COLUMNS)
+          .eq("status", "available")
+          .gt("ends_at", nowIso)
+          .order("starts_at", { ascending: true })
+          .limit(SLOT_FETCH_LIMIT),
+        supabase
+          .from("appointments")
+          .select(APPOINTMENT_SELECT_COLUMNS)
+          .eq("patient_id", profile.id)
+          .order("created_at", { ascending: false })
+          .limit(APPOINTMENT_FETCH_LIMIT),
+      ]);
+
+    if (
+      doctorsResult.error ||
+      availableSlotsResult.error ||
+      appointmentsResult.error
+    ) {
+      loadError = PATIENT_LOAD_ERROR;
+    } else {
+      for (const row of doctorsResult.data ?? []) {
+        const parsed = profileSchema.safeParse(row);
+        if (parsed.success) {
+          doctors.push(parsed.data);
+        } else {
+          skippedRows += 1;
+        }
+      }
+
+      for (const row of availableSlotsResult.data ?? []) {
+        const parsed = slotSchema.safeParse(row);
+        if (parsed.success) {
+          availableSlots.push(parsed.data);
+          appointmentSlotsById.set(parsed.data.id, parsed.data);
+        } else {
+          skippedRows += 1;
+        }
+      }
+
+      for (const row of appointmentsResult.data ?? []) {
+        const parsed = appointmentSchema.safeParse(row);
+        if (parsed.success) {
+          appointments.push(parsed.data);
+        } else {
+          skippedRows += 1;
+        }
+      }
+
+      const missingSlotIds = [
+        ...new Set(
+          appointments
+            .map((appointment) => appointment.slot_id)
+            .filter((slotId) => !appointmentSlotsById.has(slotId)),
+        ),
+      ];
+
+      if (missingSlotIds.length > 0) {
+        const referencedSlotsResult = await supabase
+          .from("slots")
+          .select(SLOT_SELECT_COLUMNS)
+          .in("id", missingSlotIds);
+
+        if (referencedSlotsResult.error) {
+          loadError = PATIENT_LOAD_ERROR;
+        } else {
+          for (const row of referencedSlotsResult.data ?? []) {
+            const parsed = slotSchema.safeParse(row);
+            if (parsed.success) {
+              appointmentSlotsById.set(parsed.data.id, parsed.data);
+            } else {
+              skippedRows += 1;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    loadError = PATIENT_LOAD_ERROR;
+  }
+
+  if (loadError === null && skippedRows > 0) {
+    loadError = ROWS_SKIPPED_ERROR;
+  }
+
   return (
-    <PortalOverview
-      heading={`Welcome, ${profile.full_name}`}
-      summary="Your patient workspace isolates your appointments, prior prescriptions, medication orders, and diagnostic lab reports under your own authenticated profile."
-      profile={profile}
-      modules={[
-        {
-          title: "Appointment Booking",
-          description:
-            "Browse open doctor slots and book consultations atomically with instant confirmation.",
-          statusLabel: "Workspace Ready",
-        },
-        {
-          title: "Prior Prescriptions",
-          description:
-            "Upload prior prescriptions and clinical records into private encrypted storage.",
-          statusLabel: "Workspace Ready",
-        },
-        {
-          title: "Orders & Lab Reports",
-          description:
-            "Track prescribed pharmacy medications and download completed lab reports.",
-          statusLabel: "Workspace Ready",
-        },
-      ]}
+    <PatientPortalWorkspace
+      patientName={profile.full_name}
+      doctors={doctors}
+      availableSlots={availableSlots}
+      appointments={appointments}
+      appointmentSlots={[...appointmentSlotsById.values()]}
+      loadError={loadError}
     />
   );
 }
