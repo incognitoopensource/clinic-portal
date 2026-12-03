@@ -1,0 +1,27 @@
+# Sprint 2 Stories for E03: Patient Booking & History / Prescription Upload
+
+[[entry]]
+id = 1
+type = "story"
+title = "Patient browses doctor slots and books appointments atomically"
+description = "Patient filters available future slots by doctor and date in /patient, enters reason for visit and medical history, books atomically via book_appointment_slot, and views or cancels their own scheduled appointments."
+verify = "Patient books an open slot, sees it in their appointment list, cancels it to restore slot availability, and concurrent booking on the same slot fails cleanly for the second patient."
+covers = ["R1", "R3"]
+after = ["2.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-3, AD-5)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Patient uploads prior prescriptions and views order/lab updates"
+description = "Patient uploads prior prescription images/PDFs into private storage on their appointment, opens them via short-lived signed URLs, and sees linked pharmacy medication statuses and lab order results/reports."
+verify = "Patient uploads a prescription file and opens it via signed URL while another patient is denied access, and linked pharmacy/lab order updates appear on the appointment."
+covers = ["R2", "R3"]
+after = [1]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-4)"]
+refine = true
