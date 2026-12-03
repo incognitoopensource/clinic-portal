@@ -19,8 +19,8 @@ updated: "2026-12-03"
 | **Sprint 1** | `E02` | `2.2` | [Admin assigns patients to slots and manages cancellations](tickets/epic-admin-slot-management/tickets/story-admin-assign-cancel-reschedule-appointments.md) | `done` | `done` (`e2c2a1f`) | Admin assignment, cancellation, and reschedule coordination (`0006_appointment_coordination.sql`) |
 | **Sprint 2** | `E03` | `3.1` | [Patient browses doctor slots and books appointments atomically](tickets/epic-patient-booking-upload/tickets/story-patient-slot-browser-and-atomic-booking.md) | `done` | `done` (`d881790`) | Slot browser, atomic `book_appointment_slot` RPC, review patches applied |
 | **Sprint 2** | `E03` | `3.2` | [Patient uploads prior prescriptions and views order/lab updates](tickets/epic-patient-booking-upload/tickets/story-patient-rx-upload-and-visit-status.md) | `done` | `done` (`927ffbf`) | Private `clinic-files` Rx uploads, signed URLs, pharmacy/lab status views |
-| **Sprint 2** | `E04` | `4.1` | [Doctor views consultation queue, patient Rx files, and records observations](tickets/epic-doctor-consultation/tickets/story-doctor-views-consultation-queue-patient-rx-files-and-records.md) | `review` | `built` (`e5e1dcb`) | Built & quick-reviewed; awaiting thorough code review |
-| **Sprint 2** | `E04` | `4.2` | [Doctor issues structured pharmacy and lab orders](tickets/epic-doctor-consultation/tickets/story-doctor-issues-structured-pharmacy-and-lab-orders.md) | `backlog` (`ready`) | `—` | **Next up** after `4.1` review |
+| **Sprint 2** | `E04` | `4.1` | [Doctor views consultation queue, patient Rx files, and records observations](tickets/epic-doctor-consultation/tickets/story-doctor-views-consultation-queue-patient-rx-files-and-records.md) | `done` | `done` (`a1ec394`) | Doctor queue, signed-URL Rx viewer, status transitions, observations; review patches applied |
+| **Sprint 2** | `E04` | `4.2` | [Doctor issues structured pharmacy and lab orders](tickets/epic-doctor-consultation/tickets/story-doctor-issues-structured-pharmacy-and-lab-orders.md) | `backlog` (`ready_to_start`) | `—` | **Next up** (unblocked; `4.1` done) |
 | **Sprint 3** | `E05` | `—` | [Pharmacy & Lab Fulfillment Workflows](tickets/epic-pharmacy-lab-fulfillment/epic-pharmacy-lab-fulfillment.md) | `unrefined` | `—` | Refined & sliced after `E04` |
 | **Sprint 3** | `E06` | `—` | [Verification, Seed Tooling & Free-Tier Deployment](tickets/epic-verification-deploy/epic-verification-deploy.md) | `unrefined` | `—` | Refined & sliced after `E05` |
 
@@ -34,12 +34,12 @@ updated: "2026-12-03"
   - [x] `2.1` Admin manages doctor slots and staff role provisioning — *done (`5470452`)*
   - [x] `2.2` Admin assigns patients to slots and manages cancellations — *done (`e2c2a1f`)*
 
-## Sprint 2 — Patient Booking & Doctor Consultation (`E03` + `E04`) — *In Progress (2/4 done, 1 in review, 1 ready)*
+## Sprint 2 — Patient Booking & Doctor Consultation (`E03` + `E04`) — *In Progress (3/4 done, 1 ready)*
 - **Goal:** Patients self-book available doctor slots with medical history and prior prescription uploads; Doctors view patient context, add observations, and issue medication & lab orders.
 - **Progress:**
   - [x] `3.1` Patient browses doctor slots and books appointments atomically — *done (`d881790`)*
   - [x] `3.2` Patient uploads prior prescriptions and views order/lab updates — *done (`927ffbf`)*
-  - [ ] `4.1` Doctor views consultation queue, patient Rx files, and records observations — *built (`e5e1dcb`), in review*
+  - [x] `4.1` Doctor views consultation queue, patient Rx files, and records observations — *done (`a1ec394`)*
   - [ ] `4.2` Doctor issues structured pharmacy and lab orders — *ready to start*
 
 ## Sprint 3 — Pharmacy, Lab Fulfillment & Free-Tier Deploy (`E05` + `E06`) — *Planned*

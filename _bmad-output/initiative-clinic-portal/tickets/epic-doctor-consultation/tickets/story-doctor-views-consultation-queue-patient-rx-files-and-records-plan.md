@@ -3,7 +3,7 @@ title: 'Doctor views consultation queue, patient Rx files, and records observati
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '4637be603a41501f02c4f863564bcf940257a20b'
 route: full
 route_source: auto
