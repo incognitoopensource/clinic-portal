@@ -16,7 +16,7 @@ export default async function PharmacyPortalLayout({
       role="pharmacy"
       accent="emerald"
       profile={profile}
-      navItems={[{ label: "Overview", href: "/pharmacy" }]}
+      navItems={[{ label: "Fulfillment queue", href: "/pharmacy" }]}
     >
       {children}
     </PortalShell>
