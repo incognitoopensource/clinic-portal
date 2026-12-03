@@ -18,6 +18,7 @@ import {
   updateLabOrderStatusSchema,
   uploadLabReportSchema,
 } from "@/lib/lab/schemas";
+import { LAB_ORDER_SELECT_COLUMNS } from "@/lib/lab/select-columns";
 import { createClient } from "@/lib/supabase/server";
 import {
   type ActionResult,
@@ -26,9 +27,6 @@ import {
   labOrderSchema,
   type LabOrderStatus,
 } from "@/lib/types/domain";
-
-const LAB_ORDER_SELECT_COLUMNS =
-  "id, appointment_id, patient_id, doctor_id, test_name, status, clinical_notes, result_notes, report_storage_path, report_file_name, report_mime_type, updated_by, created_at, updated_at";
 
 const CLINIC_FILES_BUCKET = "clinic-files";
 
@@ -45,6 +43,10 @@ const COMPLETED_RESULT_ERROR =
   "Completed lab orders are locked. Results and the report can no longer be changed.";
 const COMPLETION_REQUIRES_RESULT_ERROR =
   "Add result notes or attach a report before completing this test.";
+const UPDATE_UNVERIFIED_ERROR =
+  "The lab order was updated, but the new state could not be verified. Refresh to see it.";
+const UPLOAD_UNVERIFIED_ERROR =
+  "The report was uploaded, but its record could not be verified. Refresh to see it.";
 
 const LAB_STATUS_LABELS: Record<LabOrderStatus, string> = {
   ordered: "Ordered",
@@ -204,7 +206,8 @@ export async function updateLabOrderStatusAction(
         labCheck.profile.id,
         new Error("Updated lab order failed schema validation"),
       );
-      return { ok: false, error: UPDATE_FALLBACK_ERROR };
+      revalidatePath("/lab");
+      return { ok: false, error: UPDATE_UNVERIFIED_ERROR };
     }
 
     revalidatePath("/lab");
@@ -241,7 +244,7 @@ export async function saveLabResultNotesAction(
     const supabase = await createClient();
     const { data: existing, error: fetchError } = await supabase
       .from("lab_orders")
-      .select("id, status")
+      .select("id, status, updated_at")
       .eq("id", parsed.data.orderId)
       .maybeSingle();
 
@@ -276,6 +279,7 @@ export async function saveLabResultNotesAction(
       })
       .eq("id", parsed.data.orderId)
       .eq("status", currentStatus.data)
+      .eq("updated_at", existing.updated_at)
       .select(LAB_ORDER_SELECT_COLUMNS)
       .maybeSingle();
 
@@ -302,7 +306,8 @@ export async function saveLabResultNotesAction(
         labCheck.profile.id,
         new Error("Updated lab order failed schema validation"),
       );
-      return { ok: false, error: UPDATE_FALLBACK_ERROR };
+      revalidatePath("/lab");
+      return { ok: false, error: UPDATE_UNVERIFIED_ERROR };
     }
 
     revalidatePath("/lab");
@@ -368,7 +373,7 @@ export async function uploadLabReportAction(
     const supabase = await createClient();
     const { data: existing, error: fetchError } = await supabase
       .from("lab_orders")
-      .select("id, status, result_notes, report_storage_path, updated_at")
+      .select("id, status, result_notes, report_storage_path")
       .eq("id", orderId)
       .maybeSingle();
 
@@ -410,7 +415,7 @@ export async function uploadLabReportAction(
       };
     }
 
-    const { data: updated, error: updateError } = await supabase
+    let updateQuery = supabase
       .from("lab_orders")
       .update({
         report_storage_path: storagePath,
@@ -419,10 +424,29 @@ export async function uploadLabReportAction(
         updated_by: labCheck.profile.id,
       })
       .eq("id", orderId)
-      .eq("status", existing.status)
-      .eq("updated_at", existing.updated_at)
-      .select(LAB_ORDER_SELECT_COLUMNS)
-      .maybeSingle();
+      .eq("status", existing.status);
+
+    updateQuery = existing.report_storage_path
+      ? updateQuery.eq("report_storage_path", existing.report_storage_path)
+      : updateQuery.is("report_storage_path", null);
+
+    let updated: unknown = null;
+    let updateError: PostgrestLikeError | null = null;
+    try {
+      const result = await updateQuery
+        .select(LAB_ORDER_SELECT_COLUMNS)
+        .maybeSingle();
+      updated = result.data;
+      updateError = result.error;
+    } catch (error) {
+      await removeStoredReport(
+        supabase,
+        labCheck.profile.id,
+        storagePath,
+        "uploadReportRollback",
+      );
+      throw error;
+    }
 
     if (updateError || !updated) {
       await removeStoredReport(
@@ -452,7 +476,8 @@ export async function uploadLabReportAction(
         labCheck.profile.id,
         new Error("Updated lab order failed schema validation"),
       );
-      return { ok: false, error: UPLOAD_FALLBACK_ERROR };
+      revalidatePath("/lab");
+      return { ok: false, error: UPLOAD_UNVERIFIED_ERROR };
     }
 
     const supersededPath = existing.report_storage_path;

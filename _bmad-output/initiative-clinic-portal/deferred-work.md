@@ -17,3 +17,15 @@
 - source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-pharmacy-lab-fulfillment/tickets/story-pharmacy-staff-fulfill-medication-orders-plan.md`
   summary: The pharmacy queue click path (local row replacement, success banner, `router.refresh()`, in-flight disabled state) has no automated interaction or E2E coverage.
   evidence: `tests/pharmacy-fulfillment.test.ts` unit-tests the Server Action and static-renders the queue; jsdom/React Testing Library is not configured, and client interaction/E2E verification remains `E06` scope per the `E04` review precedent.
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-pharmacy-lab-fulfillment/tickets/story-pharmacy-staff-fulfill-medication-orders-plan.md`
+  summary: A Server Action promise that never settles leaves every row's action button disabled until the page is reloaded; no client timeout guards the call.
+  evidence: `src/app/pharmacy/pharmacy-queue-workspace.tsx` clears the pending state only in `finally`; a hung request never reaches it. Fixing this needs timeout/abort handling and a client interaction test, both `E06` scope.
+
+## Deferred from: thorough review of story-lab-staff-collect-samples-record-results-and-upload-reports-plan (2026-12-03)
+
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports-plan.md`
+  summary: Migration `0008`'s completion gate, post-completion freeze, and the `lab-reports/` storage policies are verified only by source-text assertions; no test executes SQL or Storage.
+  evidence: `tests/domain-and-migration.test.ts` matches migration text; `tests/lab-fulfillment.test.ts` mocks Supabase; the live RLS suite is skipped without `SUPABASE_SERVICE_ROLE_KEY` and never touches `lab_orders`. Applying the migration and exercising the trigger/policies live is `E06` scope.
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports-plan.md`
+  summary: If an order completes between the report upload and its metadata write, the rollback delete is refused by the `clinic_files_delete` policy (`status <> 'completed'`), leaving one orphaned private object.
+  evidence: `src/lib/lab/actions.ts` `uploadLabReportAction` attempts `removeStoredReport` after a failed metadata write; the policy in `supabase/migrations/0003_rls_and_trigger_guards.sql` refuses deletion once completed. Closing it needs a storage-policy change (allowing a lab user to delete an object it just uploaded) and belongs to `E06`.

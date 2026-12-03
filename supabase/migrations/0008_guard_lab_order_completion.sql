@@ -19,7 +19,11 @@ DECLARE
   v_has_report boolean;
 BEGIN
   IF OLD.status = 'completed' THEN
-    IF NEW.result_notes IS DISTINCT FROM OLD.result_notes
+    IF NEW.status IS DISTINCT FROM OLD.status
+      OR NEW.test_name IS DISTINCT FROM OLD.test_name
+      OR NEW.clinical_notes IS DISTINCT FROM OLD.clinical_notes
+      OR NEW.updated_by IS DISTINCT FROM OLD.updated_by
+      OR NEW.result_notes IS DISTINCT FROM OLD.result_notes
       OR NEW.report_storage_path IS DISTINCT FROM OLD.report_storage_path
       OR NEW.report_file_name IS DISTINCT FROM OLD.report_file_name
       OR NEW.report_mime_type IS DISTINCT FROM OLD.report_mime_type
@@ -33,8 +37,12 @@ BEGIN
 
   IF NEW.status = 'completed' THEN
     v_has_result_notes := COALESCE(NEW.result_notes ~ '[^[:space:]]', false);
-    v_has_report :=
-      NEW.report_storage_path IS NOT NULL AND btrim(NEW.report_storage_path) <> '';
+    v_has_report := COALESCE(
+      NEW.report_storage_path LIKE ('lab-reports/' || NEW.id::text || '/%')
+        AND btrim(NEW.report_file_name) <> ''
+        AND btrim(NEW.report_mime_type) <> '',
+      false
+    );
 
     IF NOT v_has_result_notes AND NOT v_has_report THEN
       RAISE EXCEPTION 'Add result notes or attach a report before completing this test.'

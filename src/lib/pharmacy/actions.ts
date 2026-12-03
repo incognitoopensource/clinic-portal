@@ -28,6 +28,8 @@ const UPDATE_FALLBACK_ERROR =
 const ORDER_NOT_FOUND_ERROR = "Medication order not found.";
 const CONCURRENT_STATUS_ERROR =
   "Order status changed concurrently. Refresh and try again.";
+const UPDATE_UNVERIFIED_ERROR =
+  "The medication order was updated, but the result could not be verified. Please refresh to confirm its new status.";
 
 const STATUS_LABELS: Record<PharmacyOrderStatus, string> = {
   pending: "Pending",
@@ -167,7 +169,8 @@ export async function advancePharmacyOrderStatusAction(
         pharmacyCheck.profile.id,
         new Error("Updated pharmacy order failed schema validation"),
       );
-      return { ok: false, error: UPDATE_FALLBACK_ERROR };
+      revalidatePath("/pharmacy");
+      return { ok: false, error: UPDATE_UNVERIFIED_ERROR };
     }
 
     revalidatePath("/pharmacy");

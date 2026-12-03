@@ -504,7 +504,26 @@ describe("SQL migrations structural & review-hardening invariants", () => {
     expect(labCompletionSql).toMatch(/NEW\.status = 'completed'/);
     expect(labCompletionSql).toMatch(/OLD\.status = 'completed'/);
     expect(labCompletionSql).toMatch(/NEW\.result_notes ~ '\[\^\[:space:\]\]'/);
-    expect(labCompletionSql).toMatch(/btrim\(NEW\.report_storage_path\)/);
+    expect(labCompletionSql).toMatch(
+      /NEW\.report_storage_path LIKE \('lab-reports\/' \|\| NEW\.id::text \|\| '\/%'\)/,
+    );
+    expect(labCompletionSql).toMatch(/btrim\(NEW\.report_file_name\) <> ''/);
+    expect(labCompletionSql).toMatch(/btrim\(NEW\.report_mime_type\) <> ''/);
+    expect(labCompletionSql).toMatch(
+      /IF NOT v_has_result_notes AND NOT v_has_report THEN/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.status IS DISTINCT FROM OLD\.status/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.test_name IS DISTINCT FROM OLD\.test_name/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.clinical_notes IS DISTINCT FROM OLD\.clinical_notes/,
+    );
+    expect(labCompletionSql).toMatch(
+      /NEW\.updated_by IS DISTINCT FROM OLD\.updated_by/,
+    );
     expect(labCompletionSql).toMatch(
       /NEW\.result_notes IS DISTINCT FROM OLD\.result_notes/,
     );
@@ -518,6 +537,7 @@ describe("SQL migrations structural & review-hardening invariants", () => {
       /NEW\.report_mime_type IS DISTINCT FROM OLD\.report_mime_type/,
     );
     expect(labCompletionSql).toMatch(/ERRCODE = 'P0001'/);
+    expect(labCompletionSql.match(/RETURN NEW;/g)).toHaveLength(2);
     expect(labCompletionSql).toMatch(
       /REVOKE EXECUTE ON FUNCTION public\.guard_lab_order_completion\(\) FROM PUBLIC, anon, authenticated;/,
     );

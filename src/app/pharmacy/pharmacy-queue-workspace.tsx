@@ -5,10 +5,11 @@ import { useMemo, useState } from "react";
 import { formatSlotDate, formatSlotTime } from "@/lib/admin/date-display";
 import { useHasMounted } from "@/lib/admin/use-has-mounted";
 import { advancePharmacyOrderStatusAction } from "@/lib/pharmacy/actions";
-import type {
-  PharmacyOrder,
-  PharmacyOrderStatus,
-  Profile,
+import {
+  PHARMACY_ORDER_TRANSITIONS,
+  type PharmacyOrder,
+  type PharmacyOrderStatus,
+  type Profile,
 } from "@/lib/types/domain";
 
 interface PharmacyQueueWorkspaceProps {
@@ -17,6 +18,8 @@ interface PharmacyQueueWorkspaceProps {
   profiles: Array<Pick<Profile, "id" | "full_name" | "role">>;
   loadError: string | null;
   skippedNotice: string | null;
+  namesNotice: string | null;
+  truncationNotice: string | null;
 }
 
 const PHARMACY_STATUS_STYLES: Record<PharmacyOrderStatus, string> = {
@@ -37,19 +40,24 @@ interface NextAction {
   pendingLabel: string;
 }
 
-const NEXT_STATUS: Record<PharmacyOrderStatus, NextAction | null> = {
-  pending: {
+const NEXT_ACTION_LABELS: Partial<Record<PharmacyOrderStatus, NextAction>> = {
+  preparing: {
     status: "preparing",
     label: "Start preparing",
     pendingLabel: "Starting...",
   },
-  preparing: {
+  delivered: {
     status: "delivered",
     label: "Mark delivered",
     pendingLabel: "Delivering...",
   },
-  delivered: null,
 };
+
+function resolveNextAction(status: PharmacyOrderStatus): NextAction | null {
+  const target = PHARMACY_ORDER_TRANSITIONS[status][0];
+  const action = target ? NEXT_ACTION_LABELS[target] : undefined;
+  return action ?? null;
+}
 
 export function PharmacyQueueWorkspace({
   pharmacy,
@@ -57,6 +65,8 @@ export function PharmacyQueueWorkspace({
   profiles,
   loadError,
   skippedNotice,
+  namesNotice,
+  truncationNotice,
 }: PharmacyQueueWorkspaceProps) {
   const router = useRouter();
   const hasMounted = useHasMounted();
@@ -124,6 +134,7 @@ export function PharmacyQueueWorkspace({
 
       if (!result.ok) {
         setFeedback({ tone: "error", message: result.error });
+        router.refresh();
         return;
       }
 
@@ -198,14 +209,19 @@ export function PharmacyQueueWorkspace({
         </div>
       ) : null}
 
-      {skippedNotice && !loadError ? (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-        >
-          {skippedNotice}
-        </div>
-      ) : null}
+      {loadError
+        ? null
+        : [skippedNotice, namesNotice, truncationNotice]
+            .filter((notice): notice is string => Boolean(notice))
+            .map((notice) => (
+              <div
+                key={notice}
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                {notice}
+              </div>
+            ))}
 
       {feedback ? (
         <div
@@ -238,7 +254,7 @@ export function PharmacyQueueWorkspace({
               patientNames.get(order.patient_id) ?? "Unknown patient";
             const doctorName =
               doctorNames.get(order.doctor_id) ?? "Unknown doctor";
-            const nextAction = NEXT_STATUS[order.status];
+            const nextAction = resolveNextAction(order.status);
             const isPending = pendingOrderId === order.id;
 
             return (

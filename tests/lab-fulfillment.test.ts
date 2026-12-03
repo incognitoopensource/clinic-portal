@@ -6,11 +6,13 @@ import {
   updateLabOrderStatusSchema,
   uploadLabReportSchema,
 } from "@/lib/lab/schemas";
+import { LAB_ORDER_SELECT_COLUMNS } from "@/lib/lab/select-columns";
 import {
   MAX_CLINIC_FILE_BYTES,
   type Appointment,
   type LabOrder,
   type LabOrderStatus,
+  labOrderSchema,
   type Profile,
   type Slot,
 } from "@/lib/types/domain";
@@ -34,6 +36,14 @@ const LOAD_ERROR =
   "Unable to load the test queue right now. Please refresh and try again.";
 const ROWS_SKIPPED_NOTICE =
   "Some records could not be verified and are hidden. Please refresh or contact clinic support.";
+const PROFILES_SKIPPED_NOTICE =
+  "Some patient or doctor names could not be verified. Orders are shown with placeholder names.";
+const NAMES_UNAVAILABLE_NOTICE =
+  "Patient and doctor names are unavailable right now. Orders are shown without names.";
+const UPDATED_UNVERIFIED_ERROR =
+  "The lab order was updated, but the new state could not be verified. Refresh to see it.";
+const UPLOADED_UNVERIFIED_ERROR =
+  "The report was uploaded, but its record could not be verified. Refresh to see it.";
 const COMPLETED_RESULT_ERROR =
   "Completed lab orders are locked. Results and the report can no longer be changed.";
 const COMPLETED_STATUS_ERROR =
@@ -162,13 +172,12 @@ function makeMutationSupabase(options: MutationMockOptions = {}) {
     .fn()
     .mockResolvedValue({ data: updateData, error: updateError });
   const updateSelect = vi.fn(() => ({ maybeSingle: updateMaybeSingle }));
-  const updateUpdatedAtEq = vi.fn(() => ({ select: updateSelect }));
-  const updateStatusEq = vi.fn(() => ({
-    eq: updateUpdatedAtEq,
-    select: updateSelect,
-  }));
-  const updateIdEq = vi.fn(() => ({ eq: updateStatusEq }));
-  const update = vi.fn(() => ({ eq: updateIdEq }));
+  const updateEq = vi.fn();
+  const updateIs = vi.fn();
+  const updateChain = { eq: updateEq, is: updateIs, select: updateSelect };
+  updateEq.mockReturnValue(updateChain);
+  updateIs.mockReturnValue(updateChain);
+  const update = vi.fn(() => updateChain);
 
   const supabase = {
     from: vi.fn(() => ({ select: fetchSelect, update })),
@@ -177,8 +186,9 @@ function makeMutationSupabase(options: MutationMockOptions = {}) {
   return {
     supabase,
     update,
-    updateStatusEq,
-    updateUpdatedAtEq,
+    updateEq,
+    updateIs,
+    updateSelect,
     updateMaybeSingle,
     fetchMaybeSingle,
   };
@@ -300,6 +310,33 @@ describe("lab fulfillment schemas", () => {
   });
 });
 
+describe("lab order projection", () => {
+  it("selects exactly the lab order schema columns in the page and the actions", async () => {
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn(),
+      getSessionProfile: vi.fn(),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+    vi.doMock("next/navigation", () => ({
+      useRouter: () => ({ refresh: vi.fn() }),
+    }));
+
+    const pageModule = await import("@/app/lab/page");
+
+    const expected = new Set(Object.keys(labOrderSchema.shape));
+
+    for (const columns of [
+      pageModule.LAB_ORDER_SELECT_COLUMNS,
+      LAB_ORDER_SELECT_COLUMNS,
+    ]) {
+      const selected = columns.split(",").map((column) => column.trim());
+      expect(selected).toHaveLength(expected.size);
+      expect(new Set(selected)).toEqual(expected);
+    }
+  });
+});
+
 describe("lab actions role isolation", () => {
   it("refuses doctor, pharmacy, patient, admin, inactive lab, and anonymous callers before touching the database", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -381,7 +418,7 @@ describe("updateLabOrderStatusAction", () => {
       updated_by: LAB_ID,
       updated_at: "2026-12-03T09:00:00Z",
     });
-    const { supabase, update, updateStatusEq } = makeMutationSupabase({
+    const { supabase, update, updateEq } = makeMutationSupabase({
       updateData: updatedOrder,
     });
     const { updateLabOrderStatusAction, revalidatePath } = await loadLabActions(
@@ -400,7 +437,7 @@ describe("updateLabOrderStatusAction", () => {
       status: "sample_collected",
       updated_by: LAB_ID,
     });
-    expect(updateStatusEq).toHaveBeenCalledWith("status", "ordered");
+    expect(updateEq).toHaveBeenCalledWith("status", "ordered");
     expect(revalidatePath).toHaveBeenCalledWith("/lab");
   });
 
@@ -515,7 +552,7 @@ describe("updateLabOrderStatusAction", () => {
         updated_by: LAB_ID,
         updated_at: "2026-12-03T10:00:00Z",
       });
-      const { supabase, update, updateStatusEq } = makeMutationSupabase({
+      const { supabase, update, updateEq } = makeMutationSupabase({
         existing: {
           id: ORDER_ID,
           status: "sample_collected",
@@ -535,7 +572,7 @@ describe("updateLabOrderStatusAction", () => {
         status: "completed",
         updated_by: LAB_ID,
       });
-      expect(updateStatusEq).toHaveBeenCalledWith(
+      expect(updateEq).toHaveBeenCalledWith(
         "status",
         "sample_collected",
       );
@@ -576,6 +613,27 @@ describe("updateLabOrderStatusAction", () => {
 
     expect(update).toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("revalidates and reports honestly when the updated row fails validation", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { supabase } = makeMutationSupabase({
+      updateData: { id: ORDER_ID, status: "sample_collected" },
+    });
+    const { updateLabOrderStatusAction, revalidatePath } = await loadLabActions(
+      makeProfile(),
+      supabase,
+    );
+
+    await expect(
+      updateLabOrderStatusAction({
+        orderId: ORDER_ID,
+        status: "sample_collected",
+      }),
+    ).resolves.toEqual({ ok: false, error: UPDATED_UNVERIFIED_ERROR });
+
+    expect(revalidatePath).toHaveBeenCalledWith("/lab");
   });
 
   it("maps 42501 and P0001 database errors cleanly", async () => {
@@ -647,7 +705,7 @@ describe("saveLabResultNotesAction", () => {
       updated_by: LAB_ID,
       updated_at: "2026-12-03T09:00:00Z",
     });
-    const { supabase, update, updateStatusEq } = makeMutationSupabase({
+    const { supabase, update, updateEq } = makeMutationSupabase({
       updateData: updatedOrder,
     });
     const { saveLabResultNotesAction, revalidatePath } = await loadLabActions(
@@ -666,7 +724,11 @@ describe("saveLabResultNotesAction", () => {
       result_notes: "Haemoglobin 13.4 g/dL",
       updated_by: LAB_ID,
     });
-    expect(updateStatusEq).toHaveBeenCalledWith("status", "ordered");
+    expect(updateEq).toHaveBeenCalledWith("status", "ordered");
+    expect(updateEq).toHaveBeenCalledWith(
+      "updated_at",
+      "2026-12-02T00:00:00Z",
+    );
     expect(revalidatePath).toHaveBeenCalledWith("/lab");
   });
 
@@ -678,6 +740,7 @@ describe("saveLabResultNotesAction", () => {
         status: "sample_collected",
         result_notes: "Old note",
         report_storage_path: null,
+        updated_at: "2026-12-02T00:00:00Z",
       },
       updateData: clearedOrder,
     });
@@ -802,7 +865,7 @@ describe("uploadLabReportAction", () => {
       updated_by: LAB_ID,
       updated_at: "2026-12-03T09:30:00Z",
     });
-    const { supabase, update, updateStatusEq, updateUpdatedAtEq, upload, remove } =
+    const { supabase, update, updateEq, updateIs, upload, remove } =
       makeUploadSupabase({ updateData: updatedOrder });
     const { uploadLabReportAction, revalidatePath } = await loadLabActions(
       makeProfile(),
@@ -832,10 +895,11 @@ describe("uploadLabReportAction", () => {
       report_mime_type: "application/pdf",
       updated_by: LAB_ID,
     });
-    expect(updateStatusEq).toHaveBeenCalledWith("status", "ordered");
-    expect(updateUpdatedAtEq).toHaveBeenCalledWith(
+    expect(updateEq).toHaveBeenCalledWith("status", "ordered");
+    expect(updateIs).toHaveBeenCalledWith("report_storage_path", null);
+    expect(updateEq).not.toHaveBeenCalledWith(
       "updated_at",
-      "2026-12-02T00:00:00Z",
+      expect.anything(),
     );
     expect(remove).not.toHaveBeenCalled();
     expect(revalidatePath).toHaveBeenCalledWith("/lab");
@@ -850,7 +914,7 @@ describe("uploadLabReportAction", () => {
       report_mime_type: "application/pdf",
       updated_by: LAB_ID,
     });
-    const { supabase, remove } = makeUploadSupabase({
+    const { supabase, updateEq, updateIs, remove } = makeUploadSupabase({
       existing: {
         id: ORDER_ID,
         status: "sample_collected",
@@ -871,6 +935,8 @@ describe("uploadLabReportAction", () => {
       ),
     ).resolves.toEqual({ ok: true, data: updatedOrder });
 
+    expect(updateEq).toHaveBeenCalledWith("report_storage_path", oldPath);
+    expect(updateIs).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledWith([oldPath]);
   });
 
@@ -1038,6 +1104,46 @@ describe("uploadLabReportAction", () => {
 
     expect(remove).toHaveBeenCalledWith([upload.mock.calls[0]?.[0]]);
   });
+
+  it("removes the uploaded object when the metadata write throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { supabase, updateMaybeSingle, remove, upload } =
+      makeUploadSupabase();
+    updateMaybeSingle.mockRejectedValueOnce(new Error("connection reset"));
+    const { uploadLabReportAction } = await loadLabActions(
+      makeProfile(),
+      supabase,
+    );
+
+    await expect(
+      uploadLabReportAction(makeReportFormData()),
+    ).resolves.toEqual({
+      ok: false,
+      error: "Unable to upload the lab report right now. Please try again.",
+    });
+
+    expect(remove).toHaveBeenCalledWith([upload.mock.calls[0]?.[0]]);
+  });
+
+  it("keeps the stored report and reports honestly when the metadata fails validation", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { supabase, remove } = makeUploadSupabase({
+      updateData: { id: ORDER_ID, status: "ordered" },
+    });
+    const { uploadLabReportAction, revalidatePath } = await loadLabActions(
+      makeProfile(),
+      supabase,
+    );
+
+    await expect(
+      uploadLabReportAction(makeReportFormData()),
+    ).resolves.toEqual({ ok: false, error: UPLOADED_UNVERIFIED_ERROR });
+
+    expect(revalidatePath).toHaveBeenCalledWith("/lab");
+    expect(remove).not.toHaveBeenCalled();
+  });
 });
 
 describe("LabPortalPage", () => {
@@ -1047,12 +1153,15 @@ describe("LabPortalPage", () => {
     profiles?: unknown[] | null;
     profilesError?: PostgrestLikeError | null;
   }) {
-    const order = vi.fn(() =>
+    const limit = vi.fn(() =>
       Promise.resolve({
         data: options.orders,
         error: options.ordersError ?? null,
       }),
     );
+    const order = vi.fn();
+    const orderChain = { order, limit };
+    order.mockReturnValue(orderChain);
 
     const profilesIn = vi.fn().mockResolvedValue({
       data: options.profiles ?? [],
@@ -1076,7 +1185,7 @@ describe("LabPortalPage", () => {
       }),
     };
 
-    return { supabase, order, profilesIn, profileSelect };
+    return { supabase, order, limit, profilesIn, profileSelect };
   }
 
   async function loadPage(
@@ -1098,6 +1207,8 @@ describe("LabPortalPage", () => {
         profiles: Array<Pick<Profile, "id" | "full_name" | "role">>;
         loadError: string | null;
         skippedNotice: string | null;
+        profileNotice: string | null;
+        truncatedNotice: string | null;
       };
     };
 
@@ -1150,15 +1261,18 @@ describe("LabPortalPage", () => {
       full_name: "Bob Patient",
     });
 
-    const { supabase, order, profilesIn, profileSelect } = makePageSupabase({
-      orders: [orderedTest, collectedTest, completedTest],
-      profiles: [doctor, doctorTwo, patient, patientTwo],
-    });
+    const { supabase, order, limit, profilesIn, profileSelect } =
+      makePageSupabase({
+        orders: [orderedTest, collectedTest, completedTest],
+        profiles: [doctor, doctorTwo, patient, patientTwo],
+      });
 
     const { element, requireRole } = await loadPage(supabase);
 
     expect(requireRole).toHaveBeenCalledWith(["lab"]);
     expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
+    expect(order).toHaveBeenCalledWith("id", { ascending: true });
+    expect(limit).toHaveBeenCalledWith(500);
     expect(profileSelect).toHaveBeenCalledWith("id, full_name, role");
     expect(profilesIn).toHaveBeenCalledWith(
       "id",
@@ -1197,15 +1311,67 @@ describe("LabPortalPage", () => {
     expect(element.props.loadError).toBe(LOAD_ERROR);
   });
 
-  it("renders a load error when the profiles query fails", async () => {
+  it("keeps orders and shows a names notice when the profiles query fails", async () => {
+    const order = makeLabOrder();
     const { supabase } = makePageSupabase({
-      orders: [makeLabOrder()],
+      orders: [order],
       profiles: null,
       profilesError: { message: "profiles down" },
     });
 
     const { element } = await loadPage(supabase);
 
+    expect(element.props.orders).toEqual([order]);
+    expect(element.props.loadError).toBeNull();
+    expect(element.props.profileNotice).toBe(NAMES_UNAVAILABLE_NOTICE);
+  });
+
+  it("keeps orders and notices skipped profile rows separately from skipped orders", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { supabase } = makePageSupabase({
+      orders: [makeLabOrder()],
+      profiles: [
+        { id: PATIENT_ID, full_name: "Alice Patient", role: "patient" },
+        { id: "not-a-uuid" },
+      ],
+    });
+
+    const { element } = await loadPage(supabase);
+
+    expect(element.props.orders).toHaveLength(1);
+    expect(element.props.skippedNotice).toBeNull();
+    expect(element.props.profileNotice).toBe(PROFILES_SKIPPED_NOTICE);
+  });
+
+  it("shows a truncation notice when the queue page is full", async () => {
+    const orders = Array.from({ length: 500 }, (_, index) =>
+      makeLabOrder({
+        id: `77777777-7777-4777-8777-${String(index).padStart(12, "0")}`,
+      }),
+    );
+    const { supabase } = makePageSupabase({ orders });
+
+    const { element } = await loadPage(supabase);
+
+    expect(element.props.orders).toHaveLength(500);
+    expect(element.props.loadError).toBeNull();
+    expect(element.props.truncatedNotice).toContain("500 most recent");
+  });
+
+  it("renders a load error when every order row is invalid", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { supabase } = makePageSupabase({
+      orders: [
+        { id: "not-a-uuid", status: "ordered" },
+        { id: "still-not-a-uuid", status: "completed" },
+      ],
+    });
+
+    const { element } = await loadPage(supabase);
+
+    expect(element.props.orders).toEqual([]);
     expect(element.props.loadError).toBe(LOAD_ERROR);
   });
 
@@ -1243,6 +1409,8 @@ describe("LabQueueWorkspace", () => {
     profiles: Array<Pick<Profile, "id" | "full_name" | "role">>;
     loadError: string | null;
     skippedNotice: string | null;
+    profileNotice: string | null;
+    truncatedNotice: string | null;
   }
 
   async function renderWorkspace(props: WorkspaceProps): Promise<string> {
@@ -1325,6 +1493,8 @@ describe("LabQueueWorkspace", () => {
       ],
       loadError: null,
       skippedNotice: null,
+      profileNotice: null,
+      truncatedNotice: null,
     });
 
     expect(html.match(/Updated:/g)).toHaveLength(4);
@@ -1374,6 +1544,8 @@ describe("LabQueueWorkspace", () => {
       profiles: [doctorProfile, patientProfile],
       loadError: null,
       skippedNotice: null,
+      profileNotice: null,
+      truncatedNotice: null,
     });
 
     expect(html).toContain("Haemoglobin 13.4 g/dL");
@@ -1396,6 +1568,8 @@ describe("LabQueueWorkspace", () => {
       profiles: [],
       loadError: null,
       skippedNotice: null,
+      profileNotice: null,
+      truncatedNotice: null,
     });
 
     expect(html).toContain("No lab tests in the queue");
@@ -1409,6 +1583,8 @@ describe("LabQueueWorkspace", () => {
       profiles: [],
       loadError: LOAD_ERROR,
       skippedNotice: null,
+      profileNotice: null,
+      truncatedNotice: null,
     });
 
     expect(html).toContain(LOAD_ERROR);
@@ -1426,11 +1602,29 @@ describe("LabQueueWorkspace", () => {
       profiles: [doctorProfile, patientProfile],
       loadError: null,
       skippedNotice: ROWS_SKIPPED_NOTICE,
+      profileNotice: null,
+      truncatedNotice: null,
     });
 
     expect(html).toContain(ROWS_SKIPPED_NOTICE);
     expect(html).toContain("Ordered by Dr. Ada");
     expect(html).toContain("Alice Patient");
+  });
+
+  it("renders the profile and truncation notices and names the report file input", async () => {
+    const html = await renderWorkspace({
+      lab: makeProfile(),
+      orders: [makeLabOrder()],
+      profiles: [doctorProfile, patientProfile],
+      loadError: null,
+      skippedNotice: null,
+      profileNotice: NAMES_UNAVAILABLE_NOTICE,
+      truncatedNotice: "Showing the 500 most recent test orders.",
+    });
+
+    expect(html).toContain(NAMES_UNAVAILABLE_NOTICE);
+    expect(html).toContain("Showing the 500 most recent test orders.");
+    expect(html).toContain('aria-label="Lab report file"');
   });
 });
 

@@ -22,6 +22,8 @@ interface LabQueueWorkspaceProps {
   profiles: Array<Pick<Profile, "id" | "full_name" | "role">>;
   loadError: string | null;
   skippedNotice: string | null;
+  profileNotice: string | null;
+  truncatedNotice: string | null;
 }
 
 const LAB_STATUS_STYLES: Record<LabOrderStatus, string> = {
@@ -80,6 +82,8 @@ export function LabQueueWorkspace({
   profiles,
   loadError,
   skippedNotice,
+  profileNotice,
+  truncatedNotice,
 }: LabQueueWorkspaceProps) {
   const router = useRouter();
   const hasMounted = useHasMounted();
@@ -364,14 +368,19 @@ export function LabQueueWorkspace({
         </div>
       ) : null}
 
-      {skippedNotice && !loadError ? (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-        >
-          {skippedNotice}
-        </div>
-      ) : null}
+      {!loadError
+        ? [truncatedNotice, skippedNotice, profileNotice]
+            .filter((notice): notice is string => Boolean(notice))
+            .map((notice) => (
+              <div
+                key={notice}
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                {notice}
+              </div>
+            ))
+        : null}
 
       {feedback ? (
         <div
@@ -526,10 +535,11 @@ export function LabQueueWorkspace({
                     ) : (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <input
-                          key={`${order.id}-report-${order.updated_at}`}
+                          key={`${order.id}-report`}
                           id={`lab-report-file-${order.id}`}
                           type="file"
                           accept={REPORT_ACCEPT}
+                          aria-label="Lab report file"
                           disabled={pending !== null}
                           onChange={(event) => {
                             const file =

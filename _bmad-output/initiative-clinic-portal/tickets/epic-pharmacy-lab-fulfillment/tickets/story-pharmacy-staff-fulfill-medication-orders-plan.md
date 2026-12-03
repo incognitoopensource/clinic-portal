@@ -8,9 +8,9 @@ baseline_revision: 'e093188e36e7e803ee3a92493be87aa2b468d697'
 route: full
 route_source: auto
 risk: medium
-review: quick
+review: thorough
 review_source: pinned
-lenses_ran: [quick]
+lenses_ran: [quick, edge-case-hunter, verification-gap]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-clinic-portal/arch-spine.md
@@ -90,11 +90,12 @@ context:
 
 - Implemented `src/lib/pharmacy/{guard,schemas,actions}.ts`, replaced the `/pharmacy` placeholder with a server-loaded queue (`src/app/pharmacy/page.tsx`) and `PharmacyQueueWorkspace`, and renamed the nav item to `Fulfillment queue`.
 - `advancePharmacyOrderStatusAction` resolves the actor with `requirePharmacyProfile`, validates input with Zod, reads `{id, status}`, rejects unknown/illegal transitions with a status-naming message, then performs one conditional UPDATE (`status` + `updated_by`, `.eq("status", current)`) so a lost race returns `Order status changed concurrently. Refresh and try again.` and the `guard_pharmacy_order_update` trigger remains the final authority.
-- Added `tests/pharmacy-fulfillment.test.ts` (24 tests): schema bounds, role isolation for doctor/patient/lab/admin/inactive pharmacy, both happy paths, all illegal/repeated transitions, unknown order, concurrent change, `42501`/`P0001` mapping, page loading of multi-doctor orders across all three statuses, order/profile load failures, non-blocking skipped-row notice, the empty queue, workspace rendering, and `Delivered` propagation to the Doctor and Patient portals.
-- Verified `npm test -- tests/pharmacy-fulfillment.test.ts` (24/24), `npm run typecheck`, `npm run lint` (0 errors/warnings), `npm test` (139 passed, 1 live RLS integration test skipped because `SUPABASE_SERVICE_ROLE_KEY` is unset), and `npm run build`.
+- Added `tests/pharmacy-fulfillment.test.ts` (33 tests): schema bounds, role isolation for doctor/patient/lab/admin/inactive pharmacy, both happy paths, all illegal/repeated transitions, unknown order, concurrent change, `42501`/`P0001` mapping on both the read and the write, page loading of multi-doctor orders across all three statuses, order/profile load failures, non-blocking skipped-row and names notices, truncation at the fetch limit, the unreadable-queue error state, the empty queue, workspace rendering with counted statuses and value-checked stamps, and `Delivered` propagation to the Doctor and Patient portals.
+- Verified `npm test -- tests/pharmacy-fulfillment.test.ts` (33/33), `npm run typecheck`, `npm run lint` (0 errors/warnings), `npm test` (205 passed, 1 live RLS integration test skipped because `SUPABASE_SERVICE_ROLE_KEY` is unset), and `npm run build`.
 - Confirmed on the live Supabase project that `trg_guard_pharmacy_order_update`, `trg_pharmacy_orders_updated_at`, and `trg_guard_pharmacy_order_active_appointment_insert` are deployed on `public.pharmacy_orders`. The project currently has zero pharmacy orders and zero active appointments, so the UI/DB manual transition check could not be exercised live.
 - Finishing pass: the action schema returns `Select a valid order status.` instead of Zod's raw enum message for a direct invalid-status call, and the suite covers static rendering of the queue (names, items, notes, badges, stamps, both action labels), the empty state, the load-error notice, and `R3` reflection — a delivered order rendering `Delivered` in `DoctorOrdersPanel` and `PatientPortalWorkspace`.
-- Review patches: counters render `Queue unavailable` instead of zeros when the load fails, skipped rows surface as a non-blocking notice while valid rows stay visible, the 200-order cap and truncation notice were removed so every order loads once, and the profile query/props were narrowed to `id, full_name, role`.
+- Review patches: counters render `Queue unavailable` instead of zeros when the load fails, skipped rows surface as a non-blocking notice while valid rows stay visible, the profile query/props were narrowed to `id, full_name, role`, and the queue read is bounded to 500 rows with an explicit truncation notice plus an `id` tie-break so silent server-side truncation and unstable ordering cannot hide work.
+- Thorough-review patches: an all-unreadable result set now raises a load error instead of rendering as an empty queue; profile-row skips and a failed profile lookup are reported separately (orders stay visible with `Unknown` names); a post-write parse failure revalidates and says the order was updated but unverified; a refused action refreshes the queue so a stale row cannot keep a dead button; the next transition is derived from `PHARMACY_ORDER_TRANSITIONS` instead of a duplicated table; the dead `PortalOverview` export was removed; and tests now pin the UPDATE-error branch, counter values, and rendered timestamps.
 
 ## Plan Change Log
 
@@ -109,6 +110,23 @@ context:
 - [defer] `src/app/pharmacy/pharmacy-queue-workspace.tsx:109` — no test exercises the click path (local row replacement, success banner, `router.refresh()`, in-flight disabled state); the suite static-renders the workspace and unit-tests the action. Verified real; client interaction/E2E coverage is `E06` scope by the `E04` review precedent — recorded in `deferred-work.md`.
 - [false] `src/lib/pharmacy/actions.ts:54` — mapping every `42501` to the role error was said to hide trigger refusals. Refuted: the action sends only `status` and `updated_by`, and `updated_by` equals `auth.uid()`, so the guard trigger's 42501 branches cannot fire on this path; an RLS denial is exactly the role error.
 - [false] Plan Notes test-count mismatch — documentation-only, names no defect or deviation in the code.
+
+- Pass 2 (`thorough`: quick, edge-case-hunter, verification-gap, 2026-12-03): 0 high, 6 medium, 7 low, 0 false, 1 deferred, 1 carried → 13 patch, 1 defer, 1 carried.
+- [medium][patch] `src/app/pharmacy/page.tsx:42` — the query had no limit, so anything past PostgREST's row cap vanished with no notice and could never be advanced. Verified: no `.limit`, no paging, no count check; now bounded to 500 with a truncation notice and an `id` tie-break.
+- [low][patch] `src/app/pharmacy/page.tsx:60` — the `.in("id", profileIds)` list grew with every order, so an unlimited queue could exceed request limits. Verified; the 500-row bound now caps it, so no separate chunking is needed.
+- [medium][patch] `src/app/pharmacy/page.tsx:69` — a failed `profiles` read set `loadError` and hid orders that had already parsed, contradicting the design note that unresolved ids render `Unknown`. Verified; orders are kept and a names-unavailable notice is shown.
+- [low][patch] `src/app/pharmacy/page.tsx:72` — unparseable profile rows used the same "records are hidden" notice as unparseable orders, although those orders still render with placeholder names. Verified; counters and notices are now separate.
+- [medium][patch] `src/lib/pharmacy/actions.ts:163` — when the post-commit row failed schema parsing the user was told the update failed although it had succeeded, and no revalidation ran. Verified; it now revalidates and returns an updated-but-unverified message.
+- [medium][patch] `src/app/pharmacy/pharmacy-queue-workspace.tsx:125` — a refused action left the stale row and its dead button on screen with no refresh path. Verified: the failure branch returned before `router.refresh()`; it now refreshes on failure too.
+- [medium][patch] `src/app/pharmacy/page.tsx:50` + `src/app/pharmacy/pharmacy-queue-workspace.tsx:224` — a result set where every order row was unreadable rendered as "No medication orders in the queue", violating AC6's failure-is-never-empty rule. Verified: nothing escalated `skippedOrders`; an empty parsed set with skips now sets `loadError`.
+- [low][patch] `src/app/pharmacy/pharmacy-queue-workspace.tsx:40` — the UI re-declared the transition table instead of deriving it from `PHARMACY_ORDER_TRANSITIONS`, so a domain change could offer impossible buttons. Verified; the next target is now derived from the domain map, with only labels kept locally.
+- [low][patch] `src/app/pharmacy/page.tsx:42` — ordering on `created_at` alone had no deterministic tie-break for equal timestamps. Verified; a secondary `id` order was added.
+- [low][patch] `src/components/portal-shell.tsx:120` — `PortalOverview`, its props, and its module type had no consumer once the pharmacy placeholder was replaced. Verified by repo-wide grep; deleted.
+- [low][patch] `tests/pharmacy-fulfillment.test.ts:408` — the UPDATE-error branch was never executed: the error test failed on the SELECT, so trigger/transport refusals on the write were untested. Verified: the helper's `updateError` option was unused; new cases assert the `P0001` message, `42501` mapping, and no revalidation.
+- [low][patch] `tests/pharmacy-fulfillment.test.ts:670` — status counters were asserted only as words, never values, so zeroed or swapped counters shipped green. Verified; an uneven distribution now pins `Pending: 2` / `Preparing: 0` / `Delivered: 1`.
+- [low][patch] `tests/pharmacy-fulfillment.test.ts:729` — the stamp assertions checked only the `Ordered:`/`Updated:` labels and the fixture used equal timestamps, so either field could be swapped. Verified; distinct times are now asserted.
+- [low][defer] `src/app/pharmacy/pharmacy-queue-workspace.tsx:113` — a server-action promise that never settles leaves every row disabled until reload; no timeout guards it. Verified real but client-side; interaction hardening is `E06` scope — recorded in `deferred-work.md`.
+- [carried][defer] `src/app/pharmacy/pharmacy-queue-workspace.tsx:109` — AC2/AC3 still lack an interaction/E2E test of the click path; same finding as pass 1, still `E06` scope.
 
 ## Design Notes
 
