@@ -1,6 +1,6 @@
-# Small Clinic Portal
+# Soul Care Clinic Portal
 
-A zero-cost clinic portal for one small outpatient clinic: patients book open
+A zero-cost clinic portal for Soul Care Clinic, a small family practice: patients book open
 doctor slots and upload prior prescriptions, reception manages slots and
 appointments, doctors record consultations and issue pharmacy/lab orders, and
 the in-house pharmacy and lab fulfil those orders. Built with **Next.js
@@ -8,6 +8,8 @@ the in-house pharmacy and lab fulfil those orders. Built with **Next.js
 and **Supabase Free** tiers at **$0/month**.
 
 [![CI](https://github.com/incognitoopensource/clinic-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/incognitoopensource/clinic-portal/actions/workflows/ci.yml)
+
+Live at **https://soulcareclinic.vercel.app**.
 
 > **Free-tier scope.** Vercel Hobby is licensed for personal, non-commercial
 > use. Treat this deployment as a demo or evaluation: a paying clinic needs a

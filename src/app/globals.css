@@ -1,17 +1,51 @@
 @import "tailwindcss";
 
+/*
+ * Soul Care Clinic palette, lifted from the clinic's own signage: the navy of
+ * the wordmark, the teal of the tagline and swoosh, and the pale mint the
+ * poster sits on. `ink` is the reading colour; it is warmed slightly so long
+ * clinical notes do not glare against the mint canvas.
+ */
+@theme {
+  --color-navy: #12456e;
+  --color-navy-deep: #0b3352;
+  --color-teal: #3a8c92;
+  --color-teal-deep: #2b7076;
+  --color-teal-soft: #a8d3d1;
+  --color-mint: #eef7f6;
+  --color-mint-deep: #dceeee;
+  --color-ink: #1d2b31;
+  --color-ink-soft: #55686e;
+  --color-sand: #e8dcc8;
+
+  --font-sans: var(--font-instrument-sans), ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-accent: var(--font-instrument-serif), ui-serif, Georgia, serif;
+}
+
 :root {
   color-scheme: light;
 }
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
+  background-color: var(--color-mint);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
   /* Long emails, file names, and clinical notes must wrap inside their card
      instead of widening a 360px phone screen. */
   overflow-wrap: break-word;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Anchored sections on the landing page clear the sticky header. */
+section[id] {
+  scroll-margin-top: 5.5rem;
 }
 
 @layer utilities {

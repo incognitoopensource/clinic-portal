@@ -9,6 +9,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "next/font/google": path.resolve(
+        __dirname,
+        "./tests/stubs/next-font-google.ts",
+      ),
       "server-only": path.resolve(__dirname, "./node_modules/server-only/empty.js"),
     },
   },

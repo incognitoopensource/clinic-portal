@@ -1,23 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Small Clinic Portal">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Soul Care Clinic">
   <!--
     Source artwork for public/icons/icon-192.png, icon-512.png,
     icon-maskable-512.png and apple-touch-icon.png.
 
-    Palette: brand teal #0f766e, surface #f8fafc, white mark.
-    The maskable variant is this same drawing with the mark pulled in so it
-    stays inside the central 80% safe zone; regenerate the PNGs from here
-    instead of editing them by hand.
+    Palette: brand navy #12456e, pulse #9ad4d1, white. The maskable variant is
+    this same drawing full-bleed with the pulse pulled into the central 80%
+    safe zone; regenerate the PNGs from here instead of editing them by hand.
   -->
-  <rect width="512" height="512" rx="104" fill="#0f766e"/>
-  <g fill="#ffffff">
-    <rect x="216" y="120" width="80" height="272" rx="22"/>
-    <rect x="120" y="216" width="272" height="80" rx="22"/>
-  </g>
+  <rect width="512" height="512" rx="112" fill="#12456e"/>
   <polyline
-    points="136,256 200,256 224,212 256,300 288,228 312,256 376,256"
+    points="90,274 155,274 188,206 248,350 292,244 324,274 422,274"
     fill="none"
-    stroke="#0f766e"
-    stroke-width="20"
+    stroke="#9ad4d1"
+    stroke-width="31"
     stroke-linecap="round"
     stroke-linejoin="round"
   />

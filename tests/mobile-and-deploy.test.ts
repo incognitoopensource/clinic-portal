@@ -73,14 +73,14 @@ describe("installable shell (OKR-2)", () => {
   it("describes the clinic as a standalone web app", () => {
     expect(manifest()).toMatchObject({
       id: "/",
-      name: "Small Clinic Portal",
-      short_name: "Clinic Portal",
+      name: "Soul Care Clinic",
+      short_name: "Soul Care",
       start_url: "/",
       scope: "/",
       lang: "en",
       display: "standalone",
-      theme_color: "#0f766e",
-      background_color: "#f8fafc",
+      theme_color: "#12456e",
+      background_color: "#eef7f6",
     });
     expect(manifest().description).toContain("Appointment, consultation");
     // No orientation lock: staff queues stay usable on a landscape tablet.
@@ -105,10 +105,10 @@ describe("installable shell (OKR-2)", () => {
 
   it("links the manifest, apple icon, and theme colour from the document head", () => {
     expect(metadata.manifest).toBe("/manifest.webmanifest");
-    expect(metadata.applicationName).toBe("Small Clinic Portal");
+    expect(metadata.applicationName).toBe("Soul Care Clinic");
     expect(metadata.appleWebApp).toMatchObject({
       capable: true,
-      title: "Clinic Portal",
+      title: "Soul Care",
     });
 
     const icons = metadata.icons as {
@@ -131,7 +131,7 @@ describe("installable shell (OKR-2)", () => {
     expect(viewport).toMatchObject({
       width: "device-width",
       initialScale: 1,
-      themeColor: "#0f766e",
+      themeColor: "#12456e",
     });
     // Pinch-zoom must stay available.
     expect(viewport).not.toHaveProperty("maximumScale");
@@ -197,6 +197,6 @@ describe("pre-deploy gate (OKR-1)", () => {
   it("keeps a regenerable source beside the committed icons", () => {
     const svg = read("public/icons/icon.svg");
     expect(svg).toContain("<svg");
-    expect(svg).toContain("#0f766e");
+    expect(svg).toContain("#12456e");
   });
 });

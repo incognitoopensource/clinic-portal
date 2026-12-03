@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Wordmark } from "@/components/brand";
 import { AuthForm } from "@/components/auth-form";
 import { getSessionAuthState } from "@/lib/auth/session";
 import { ROLE_HOME_PATHS } from "@/lib/types/domain";
@@ -13,15 +14,14 @@ export default async function SignupPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col items-center justify-center px-4 py-12 sm:px-6">
-      <div className="mb-6 flex w-full max-w-md items-center justify-between text-sm">
-        <Link
-          href="/"
-          className="font-medium text-slate-600 transition hover:text-slate-900"
-        >
-          &larr; Small Clinic Portal
-        </Link>
-      </div>
+    <main className="flex min-h-screen w-full flex-col items-center justify-center bg-mint px-4 py-12 sm:px-6">
+      <Link
+        href="/"
+        aria-label="Soul Care Clinic home"
+        className="mb-7 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-4 focus-visible:ring-offset-mint"
+      >
+        <Wordmark />
+      </Link>
       <AuthForm
         mode="signup"
         initialError={
@@ -31,6 +31,12 @@ export default async function SignupPage() {
         }
         hasStaleSession={authState.status === "inactive_or_missing"}
       />
+      <Link
+        href="/"
+        className="mt-6 text-sm font-medium text-ink-soft transition hover:text-navy"
+      >
+        &larr; Back to Soul Care Clinic
+      </Link>
     </main>
   );
 }

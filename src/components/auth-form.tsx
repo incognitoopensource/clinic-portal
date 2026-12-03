@@ -73,31 +73,31 @@ export function AuthForm({
 
   if (confirmationEmail) {
     return (
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+      <div className="w-full max-w-md rounded-[1.75rem] border border-navy/10 bg-white p-6 shadow-[0_26px_60px_-42px_rgba(18,69,110,0.55)] sm:p-8">
+        <div className="inline-flex items-center rounded-full bg-mint px-3 py-1 text-xs font-semibold text-teal-deep ring-1 ring-teal/20">
           Verification Required
         </div>
-        <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">
+        <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-navy">
           Check your email
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+        <p className="mt-2 text-sm leading-relaxed text-ink-soft">
           We created your patient account for{" "}
-          <span className="font-medium text-slate-900">{confirmationEmail}</span>
+          <span className="font-medium text-navy">{confirmationEmail}</span>
           . Please confirm your email address using the link we sent, then sign
           in to access your patient portal.
         </p>
         <div className="mt-6 flex flex-col gap-3">
           <Link
             href="/login"
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-teal-deep px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-navy"
           >
             Continue to Sign In
           </Link>
           <Link
             href="/"
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-navy/15 bg-white px-4 py-2.5 text-sm font-medium text-navy transition hover:bg-mint"
           >
-            Back to Clinic Home
+            Back to Soul Care Clinic
           </Link>
         </div>
       </div>
@@ -105,14 +105,14 @@ export function AuthForm({
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <div className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
-        {isSignup ? "Patient Registration" : "Clinic Portal Access"}
+    <div className="w-full max-w-md rounded-[1.75rem] border border-navy/10 bg-white p-6 shadow-[0_26px_60px_-42px_rgba(18,69,110,0.55)] sm:p-8">
+      <div className="inline-flex items-center rounded-full bg-mint px-3 py-1 text-xs font-semibold text-teal-deep ring-1 ring-teal/20">
+        {isSignup ? "Patient registration" : "Soul Care portal access"}
       </div>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">
-        {isSignup ? "Create your patient account" : "Sign in to Clinic Portal"}
+      <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-navy">
+        {isSignup ? "Create your patient account" : "Sign in to your portal"}
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600">
+      <p className="mt-2 text-sm leading-relaxed text-ink-soft">
         {isSignup
           ? "Register with your name, email, and password. New accounts are automatically registered as patient profiles."
           : "Sign in with your clinic credentials to open your Patient, Admin, Doctor, Pharmacy, or Lab portal."}
@@ -132,7 +132,7 @@ export function AuthForm({
         <form action={signOutAction} className="mt-3">
           <button
             type="submit"
-            className="text-xs font-semibold text-slate-700 underline underline-offset-4 hover:text-slate-900"
+            className="text-xs font-semibold text-ink-soft underline underline-offset-4 hover:text-navy"
           >
             Clear current inactive session
           </button>
@@ -144,7 +144,7 @@ export function AuthForm({
           <div>
             <label
               htmlFor="fullName"
-              className="block text-sm font-medium text-slate-800"
+              className="block text-sm font-medium text-navy"
             >
               Full name
             </label>
@@ -158,7 +158,7 @@ export function AuthForm({
               autoComplete="name"
               placeholder="Rohan Sharma"
               disabled={isPending}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 disabled:bg-slate-100"
+              className="mt-1.5 block w-full rounded-xl border border-navy/15 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft/50 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/20 disabled:bg-mint"
             />
           </div>
         ) : null}
@@ -166,7 +166,7 @@ export function AuthForm({
         <div>
           <label
             htmlFor="email"
-            className="block text-sm font-medium text-slate-800"
+            className="block text-sm font-medium text-navy"
           >
             Email address
           </label>
@@ -178,14 +178,14 @@ export function AuthForm({
             autoComplete="email"
             placeholder="you@example.com"
             disabled={isPending}
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 disabled:bg-slate-100"
+            className="mt-1.5 block w-full rounded-xl border border-navy/15 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft/50 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/20 disabled:bg-mint"
           />
         </div>
 
         <div>
           <label
             htmlFor="password"
-            className="block text-sm font-medium text-slate-800"
+            className="block text-sm font-medium text-navy"
           >
             Password
           </label>
@@ -201,14 +201,14 @@ export function AuthForm({
               isSignup ? "At least 8 characters" : "Enter your password"
             }
             disabled={isPending}
-            className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 disabled:bg-slate-100"
+            className="mt-1.5 block w-full rounded-xl border border-navy/15 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft/50 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/20 disabled:bg-mint"
           />
         </div>
 
         <button
           type="submit"
           disabled={isPending}
-          className="inline-flex w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex w-full items-center justify-center rounded-full bg-teal-deep px-4 py-3 text-sm font-semibold text-white transition hover:bg-navy focus:outline-none focus:ring-2 focus:ring-teal focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isPending
             ? isSignup
@@ -220,13 +220,13 @@ export function AuthForm({
         </button>
       </form>
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-5 text-sm text-slate-600">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-navy/10 pt-5 text-sm text-ink-soft">
         {isSignup ? (
           <>
             <span>Already registered?</span>
             <Link
               href="/login"
-              className="font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-800"
+              className="font-semibold text-teal-deep underline underline-offset-4 hover:text-navy"
             >
               Sign in
             </Link>
@@ -236,7 +236,7 @@ export function AuthForm({
             <span>New patient?</span>
             <Link
               href="/signup"
-              className="font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-800"
+              className="font-semibold text-teal-deep underline underline-offset-4 hover:text-navy"
             >
               Create patient account
             </Link>

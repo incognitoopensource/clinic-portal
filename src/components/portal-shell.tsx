@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/brand";
 import { signOutAction } from "@/lib/auth/actions";
 import {
   type Profile,
@@ -14,11 +15,11 @@ export interface PortalNavItem {
 export type PortalAccent = "teal" | "slate" | "indigo" | "emerald" | "amber";
 
 const ACCENT_BADGE_CLASSES: Record<PortalAccent, string> = {
-  teal: "bg-teal-50 text-teal-800 ring-teal-200",
-  slate: "bg-slate-100 text-slate-800 ring-slate-300",
-  indigo: "bg-indigo-50 text-indigo-800 ring-indigo-200",
-  emerald: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  amber: "bg-amber-50 text-amber-800 ring-amber-200",
+  teal: "bg-teal/10 text-teal-deep ring-teal/25",
+  slate: "bg-navy/5 text-navy ring-navy/15",
+  indigo: "bg-navy/10 text-navy ring-navy/20",
+  emerald: "bg-teal/10 text-teal-deep ring-teal/25",
+  amber: "bg-sand/40 text-[#8a6337] ring-sand",
 };
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -51,16 +52,26 @@ export function PortalShell({
   const homePath = ROLE_HOME_PATHS[role];
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-6xl px-4 py-3.5 sm:px-6">
+    <div className="min-h-screen overflow-x-hidden bg-mint text-ink">
+      <header className="sticky top-0 z-30 border-b border-navy/10 bg-white/90 backdrop-blur">
+        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <Link
                 href={homePath}
-                className="text-base font-semibold tracking-tight text-slate-900 hover:text-teal-800 sm:text-lg"
+                className="flex min-w-0 items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
               >
-                {title}
+                <LogoMark className="h-8 w-8 shrink-0" />
+                <span className="hidden font-display text-sm font-semibold tracking-tight text-navy sm:inline">
+                  Soul Care Clinic
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-4 w-px bg-navy/15 sm:inline-block"
+                />
+                <span className="truncate font-display text-sm font-semibold tracking-tight text-navy transition hover:text-teal-deep sm:text-base">
+                  {title}
+                </span>
               </Link>
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${badgeClasses}`}
@@ -71,10 +82,10 @@ export function PortalShell({
 
             <div className="flex flex-wrap items-center gap-3">
               <div className="min-w-0 text-left sm:text-right">
-                <p className="truncate text-sm font-medium text-slate-900">
+                <p className="truncate text-sm font-medium text-navy">
                   {profile.full_name}
                 </p>
-                <p className="truncate text-xs text-slate-500">
+                <p className="truncate text-xs text-ink-soft">
                   {profile.specialty
                     ? `${profile.specialty} · ${profile.email}`
                     : profile.email}
@@ -83,7 +94,7 @@ export function PortalShell({
               <form action={signOutAction}>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-1"
+                  className="inline-flex items-center justify-center rounded-full border border-navy/15 bg-white px-3.5 py-1.5 text-xs font-semibold text-navy transition hover:bg-mint focus:outline-none focus:ring-2 focus:ring-teal focus:ring-offset-1"
                 >
                   Sign out
                 </button>
@@ -94,13 +105,13 @@ export function PortalShell({
           {navItems.length > 0 ? (
             <nav
               aria-label="Portal navigation"
-              className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5"
+              className="mt-3 flex flex-wrap items-center gap-2 border-t border-navy/10 pt-2.5"
             >
               {navItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="inline-flex items-center rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:bg-slate-200"
+                  className="inline-flex items-center rounded-full bg-mint px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-mint-deep hover:text-navy"
                 >
                   {item.label}
                 </Link>
@@ -116,4 +127,3 @@ export function PortalShell({
     </div>
   );
 }
-

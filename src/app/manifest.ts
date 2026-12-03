@@ -8,16 +8,16 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Small Clinic Portal",
-    short_name: "Clinic Portal",
+    name: "Soul Care Clinic",
+    short_name: "Soul Care",
     description:
-      "Appointment, consultation, pharmacy, and lab coordination portal.",
+      "Appointment, consultation, pharmacy, and lab coordination portal for Soul Care Clinic.",
     lang: "en",
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f8fafc",
-    theme_color: "#0f766e",
+    background_color: "#eef7f6",
+    theme_color: "#12456e",
     icons: [
       {
         src: "/icons/icon-192.png",

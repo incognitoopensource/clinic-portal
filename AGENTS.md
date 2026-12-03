@@ -1,10 +1,10 @@
-# AGENTS.md — doctor_site (Clinic Portal)
+# AGENTS.md — doctor_site (Soul Care Clinic Portal)
 
 <!-- managed by bmad-project-context | updated: 2026-12-02 -->
 
 ## What this project is
 
-Small Clinic Appointment, Consultation, Pharmacy & Lab Portal — a 5-role web application (`patient`, `admin`, `doctor`, `pharmacy`, `lab`) built with **Next.js (TypeScript) + Tailwind CSS + Supabase (PostgreSQL + Auth + Storage)**.
+Soul Care Clinic appointment, consultation, pharmacy & lab portal — a 5-role web application (`patient`, `admin`, `doctor`, `pharmacy`, `lab`) built with **Next.js (TypeScript) + Tailwind CSS + Supabase (PostgreSQL + Auth + Storage)**.
 
 ## Where things are
 

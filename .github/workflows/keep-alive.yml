@@ -25,7 +25,7 @@ jobs:
       - name: Check /api/health
         env:
           # Override with a repository variable if the production URL changes.
-          HEALTH_BASE_URL: ${{ vars.HEALTH_BASE_URL || 'https://clinic-portal-ruddy.vercel.app' }}
+          HEALTH_BASE_URL: ${{ vars.HEALTH_BASE_URL || 'https://soulcareclinic.vercel.app' }}
         run: |
           set -euo pipefail
           body_file="$RUNNER_TEMP/health.json"
