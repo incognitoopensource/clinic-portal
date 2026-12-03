@@ -681,6 +681,12 @@ export async function createPharmacyOrderAction(
 
     const order = parseOrderRow(inserted, pharmacyOrderSchema);
     if (!order) {
+      logDoctorActionFailure(
+        "createPharmacyOrder:parse",
+        doctorCheck.profile.id,
+        new Error("Inserted pharmacy order failed schema validation"),
+      );
+      revalidatePath("/doctor");
       return { ok: false, error: CREATE_PHARMACY_ORDER_FALLBACK_ERROR };
     }
 
@@ -758,6 +764,12 @@ export async function createLabOrderAction(
 
     const order = parseOrderRow(inserted, labOrderSchema);
     if (!order) {
+      logDoctorActionFailure(
+        "createLabOrder:parse",
+        doctorCheck.profile.id,
+        new Error("Inserted lab order failed schema validation"),
+      );
+      revalidatePath("/doctor");
       return { ok: false, error: CREATE_LAB_ORDER_FALLBACK_ERROR };
     }
 

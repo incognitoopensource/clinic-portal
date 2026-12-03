@@ -4,6 +4,7 @@ import { medicationLineItemSchema } from "@/lib/types/domain";
 export const MAX_DOCTOR_OBSERVATIONS_LENGTH = 4000;
 export const MAX_LAB_TEST_NAME_LENGTH = 200;
 export const MAX_ORDER_NOTES_LENGTH = 2000;
+export const MAX_PHARMACY_ORDER_ITEMS = 50;
 
 export const COMMON_LAB_TEST_PRESETS = [
   "Complete Blood Count (CBC)",
@@ -59,7 +60,11 @@ export const createPharmacyOrderSchema = z.object({
   appointmentId: z.string().uuid("Select a valid appointment."),
   items: z
     .array(medicationLineItemSchema)
-    .min(1, "Add at least one medication."),
+    .min(1, "Add at least one medication.")
+    .max(
+      MAX_PHARMACY_ORDER_ITEMS,
+      `You can add at most ${MAX_PHARMACY_ORDER_ITEMS} medications per order.`,
+    ),
   notes: z
     .string()
     .trim()

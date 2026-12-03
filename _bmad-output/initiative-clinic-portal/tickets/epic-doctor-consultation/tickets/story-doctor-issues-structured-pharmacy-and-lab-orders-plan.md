@@ -97,3 +97,27 @@ context:
 
 **Manual checks (if no CLI):**
 - Inspect `/doctor` in dev mode with a seeded doctor account: create a pharmacy order with 2 items, create a lab order via preset and custom input, verify status badges and order details render immediately.
+
+
+## Code Review
+
+### 2026-12-03
+> **Code review complete.** 1 `decision-needed`, 6 `patch`, 1 `defer`, 7 rejected.
+
+- [x] [Review][Patch] Add DB `BEFORE INSERT` trigger in `supabase/migrations/0007_guard_order_active_appointment.sql` enforcing `appointments.status IN ('scheduled', 'in_progress')` for `pharmacy_orders` and `lab_orders` [src/lib/doctor/actions.ts:576]
+- [x] [Review][Patch] Missing unit test coverage for auth guards, non-empty notes, order query errors, DB/storage errors, and cancelled lab order case [tests/doctor-consultation.test.ts:1]
+- [x] [Review][Patch] Unlogged/un-revalidated state if `parseOrderRow` fails after insert [src/lib/doctor/actions.ts:682]
+- [x] [Review][Patch] Unbounded `items` array in `createPharmacyOrderSchema` [src/lib/doctor/schemas.ts:57]
+- [x] [Review][Patch] Array index used as React `key` for dynamic medication rows [src/app/doctor/doctor-orders-panel.tsx:239]
+- [x] [Review][Patch] Missing `aria-pressed` on lab test preset buttons [src/app/doctor/doctor-orders-panel.tsx:433]
+- [x] [Review][Patch] Concurrent `View Lab Report` clicks overwrite `openingLabOrderId` [src/app/doctor/doctor-orders-panel.tsx:190]
+- [x] [Review][Defer] Client UI and live Postgres RLS are not exercised by automated tests [tests/doctor-consultation.test.ts:1] — deferred: E2E and live Supabase RLS verification is scoped to `E06` (`epic-verification-deploy`), and jsdom/React Testing Library is not configured in the current Vitest setup.
+
+#### Rejected
+- `R4` (`low`): Whitespace-only inputs pass HTML `required` — server-side Zod already rejects cleanly; adding regex patterns across 5 inputs adds unnecessary complexity.
+- `R6` (`false`): Async `window.open` after `await` — `handleOpenLabReport` already checks `if (!opened)` and shows a clear popup-blocked error banner, matching `handleOpenAttachment`.
+- `R8` (`false`): Order query errors discard already-loaded appointment context — intentional fail-closed behavior matching Story 4.1.
+- `R9` (`low`): Unbounded order queries in `DoctorPortalPage` — already scoped to <=200 appointments; adding an arbitrary `.limit()` without pagination would silently drop orders.
+- `R10` (`low`): Redundant `router.refresh()` and cross-appointment feedback — `router.refresh()` is required to refresh SSR props; cross-appointment pending feedback is rare.
+- `R11` (`false`): Missing `report_storage_path` prefix validation — `report_storage_path` is a server-stored column on a doctor-owned `lab_orders` row, Storage RLS enforces `lab-reports/`, and this matches `getPatientLabReportSignedUrlAction`.
+- `R19` (`false`): No Realtime/polling for external status updates — `arch-spine.md` and Story 4.2 specify SSR + refresh on load/mutation, matching `/patient` and Story 4.1.

@@ -56,13 +56,24 @@ const LAB_STATUS_LABELS: Record<LabOrderStatus, string> = {
   completed: "Completed",
 };
 
-function createEmptyMedicationRow(): MedicationLineItem {
+interface MedicationRowState {
+  rowKey: string;
+  item: MedicationLineItem;
+}
+
+let nextMedicationRowKey = 0;
+
+function createEmptyMedicationRow(): MedicationRowState {
+  nextMedicationRowKey += 1;
   return {
-    medicineName: "",
-    dosage: "",
-    frequency: "",
-    duration: "",
-    instructions: "",
+    rowKey: `med-row-${nextMedicationRowKey}`,
+    item: {
+      medicineName: "",
+      dosage: "",
+      frequency: "",
+      duration: "",
+      instructions: "",
+    },
   };
 }
 
@@ -76,7 +87,7 @@ export function DoctorOrdersPanel({
 }: DoctorOrdersPanelProps) {
   const hasMounted = useHasMounted();
 
-  const [items, setItems] = useState<MedicationLineItem[]>([
+  const [rows, setRows] = useState<MedicationRowState[]>(() => [
     createEmptyMedicationRow(),
   ]);
   const [pharmacyNotes, setPharmacyNotes] = useState("");
@@ -90,22 +101,26 @@ export function DoctorOrdersPanel({
   );
 
   function updateItemField(
-    index: number,
+    rowKey: string,
     field: keyof MedicationLineItem,
     value: string,
   ) {
-    setItems((prev) =>
-      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row)),
+    setRows((prev) =>
+      prev.map((row) =>
+        row.rowKey === rowKey
+          ? { ...row, item: { ...row.item, [field]: value } }
+          : row,
+      ),
     );
   }
 
   function handleAddMedicationRow() {
-    setItems((prev) => [...prev, createEmptyMedicationRow()]);
+    setRows((prev) => [...prev, createEmptyMedicationRow()]);
   }
 
-  function handleRemoveMedicationRow(index: number) {
-    setItems((prev) =>
-      prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== index),
+  function handleRemoveMedicationRow(rowKey: string) {
+    setRows((prev) =>
+      prev.length <= 1 ? prev : prev.filter((row) => row.rowKey !== rowKey),
     );
   }
 
@@ -122,7 +137,7 @@ export function DoctorOrdersPanel({
     try {
       const result = await createPharmacyOrderAction({
         appointmentId,
-        items,
+        items: rows.map((row) => row.item),
         notes: pharmacyNotes,
       });
 
@@ -131,7 +146,7 @@ export function DoctorOrdersPanel({
         return;
       }
 
-      setItems([createEmptyMedicationRow()]);
+      setRows([createEmptyMedicationRow()]);
       setPharmacyNotes("");
       onFeedback({
         tone: "success",
@@ -188,6 +203,9 @@ export function DoctorOrdersPanel({
   }
 
   async function handleOpenLabReport(labOrderId: string) {
+    if (openingLabOrderId !== null) {
+      return;
+    }
     setOpeningLabOrderId(labOrderId);
     onFeedback(null);
     try {
@@ -236,19 +254,19 @@ export function DoctorOrdersPanel({
         {isActiveAppointment ? (
           <form onSubmit={handleSubmitPharmacyOrder} className="mt-4 space-y-3">
             <div className="space-y-3">
-              {items.map((item, index) => (
+              {rows.map(({ rowKey, item }, index) => (
                 <div
-                  key={index}
+                  key={rowKey}
                   className="rounded-lg border border-slate-200 bg-slate-50/70 p-3"
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-700">
                       Medication #{index + 1}
                     </span>
-                    {items.length > 1 ? (
+                    {rows.length > 1 ? (
                       <button
                         type="button"
-                        onClick={() => handleRemoveMedicationRow(index)}
+                        onClick={() => handleRemoveMedicationRow(rowKey)}
                         className="text-xs font-medium text-rose-600 hover:text-rose-700"
                       >
                         Remove
@@ -262,7 +280,7 @@ export function DoctorOrdersPanel({
                       required
                       value={item.medicineName}
                       onChange={(e) =>
-                        updateItemField(index, "medicineName", e.target.value)
+                        updateItemField(rowKey, "medicineName", e.target.value)
                       }
                       placeholder="Medicine name (e.g. Amoxicillin)"
                       aria-label={`Medication ${index + 1} name`}
@@ -273,7 +291,7 @@ export function DoctorOrdersPanel({
                       required
                       value={item.dosage}
                       onChange={(e) =>
-                        updateItemField(index, "dosage", e.target.value)
+                        updateItemField(rowKey, "dosage", e.target.value)
                       }
                       placeholder="Dosage (e.g. 500mg)"
                       aria-label={`Medication ${index + 1} dosage`}
@@ -284,7 +302,7 @@ export function DoctorOrdersPanel({
                       required
                       value={item.frequency}
                       onChange={(e) =>
-                        updateItemField(index, "frequency", e.target.value)
+                        updateItemField(rowKey, "frequency", e.target.value)
                       }
                       placeholder="Frequency (e.g. Twice daily)"
                       aria-label={`Medication ${index + 1} frequency`}
@@ -295,7 +313,7 @@ export function DoctorOrdersPanel({
                       required
                       value={item.duration}
                       onChange={(e) =>
-                        updateItemField(index, "duration", e.target.value)
+                        updateItemField(rowKey, "duration", e.target.value)
                       }
                       placeholder="Duration (e.g. 5 days)"
                       aria-label={`Medication ${index + 1} duration`}
@@ -306,7 +324,7 @@ export function DoctorOrdersPanel({
                     type="text"
                     value={item.instructions ?? ""}
                     onChange={(e) =>
-                      updateItemField(index, "instructions", e.target.value)
+                      updateItemField(rowKey, "instructions", e.target.value)
                     }
                     placeholder="Instructions (optional, e.g. Take after meals)"
                     aria-label={`Medication ${index + 1} instructions`}
@@ -432,6 +450,7 @@ export function DoctorOrdersPanel({
                     <button
                       key={preset}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => setTestName(preset)}
                       className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                         selected
@@ -545,7 +564,7 @@ export function DoctorOrdersPanel({
                     </span>
                     <button
                       type="button"
-                      disabled={openingLabOrderId === order.id}
+                      disabled={openingLabOrderId !== null}
                       onClick={() => handleOpenLabReport(order.id)}
                       className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >

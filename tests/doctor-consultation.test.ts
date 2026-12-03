@@ -126,7 +126,10 @@ describe("doctor role and status guards", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(makeProfile({ role: "doctor", status: "inactive" }))
       .mockResolvedValueOnce(makeProfile({ role: "patient" }))
-      .mockResolvedValueOnce(makeProfile({ role: "admin" }));
+      .mockResolvedValueOnce(makeProfile({ role: "admin" }))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(makeProfile({ role: "patient" }))
+      .mockResolvedValueOnce(makeProfile({ role: "lab" }));
 
     vi.doMock("@/lib/auth/session", () => ({ getSessionProfile }));
     vi.doMock("@/lib/supabase/server", () => ({ createClient }));
@@ -137,6 +140,9 @@ describe("doctor role and status guards", () => {
       saveDoctorObservationsAction,
       completeConsultationAction,
       getDoctorAttachmentSignedUrlAction,
+      createPharmacyOrderAction,
+      createLabOrderAction,
+      getDoctorLabReportSignedUrlAction,
     } = await import("@/lib/doctor/actions");
 
     expect(
@@ -153,6 +159,28 @@ describe("doctor role and status guards", () => {
     ).toEqual(DOCTOR_AUTH_ERROR);
     expect(
       await getDoctorAttachmentSignedUrlAction({ attachmentId: ATTACHMENT_ID }),
+    ).toEqual(DOCTOR_AUTH_ERROR);
+    expect(
+      await createPharmacyOrderAction({
+        appointmentId: APPOINTMENT_ID,
+        items: [
+          {
+            medicineName: "Amoxicillin",
+            dosage: "500mg",
+            frequency: "Twice daily",
+            duration: "5 days",
+          },
+        ],
+      }),
+    ).toEqual(DOCTOR_AUTH_ERROR);
+    expect(
+      await createLabOrderAction({
+        appointmentId: APPOINTMENT_ID,
+        testName: "CBC",
+      }),
+    ).toEqual(DOCTOR_AUTH_ERROR);
+    expect(
+      await getDoctorLabReportSignedUrlAction({ labOrderId: LAB_ORDER_ID }),
     ).toEqual(DOCTOR_AUTH_ERROR);
 
     expect(createClient).not.toHaveBeenCalled();
@@ -1200,6 +1228,97 @@ describe("DoctorPortalPage", () => {
       "Unable to load your consultation queue right now. Please refresh and try again.",
     );
   });
+
+  it("sets loadError when pharmacy_orders or lab_orders query fails", async () => {
+    const appointment = makeAppointment();
+    const supabase = {
+      from: vi.fn((table: string) => {
+        if (table === "appointments") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(() => ({
+                  limit: vi.fn().mockResolvedValue({
+                    data: [appointment],
+                    error: null,
+                  }),
+                })),
+              })),
+            })),
+          };
+        }
+        if (table === "slots") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                in: vi.fn().mockResolvedValue({ data: [], error: null }),
+              })),
+            })),
+          };
+        }
+        if (table === "profiles") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn().mockResolvedValue({ data: [], error: null }),
+            })),
+          };
+        }
+        if (table === "appointment_attachments") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn(() => ({
+                order: vi.fn().mockResolvedValue({ data: [], error: null }),
+              })),
+            })),
+          };
+        }
+        if (table === "pharmacy_orders") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                in: vi.fn(() => ({
+                  order: vi.fn().mockResolvedValue({
+                    data: null,
+                    error: { message: "orders db error" },
+                  }),
+                })),
+              })),
+            })),
+          };
+        }
+        if (table === "lab_orders") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                in: vi.fn(() => ({
+                  order: vi.fn().mockResolvedValue({ data: [], error: null }),
+                })),
+              })),
+            })),
+          };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+
+    const { default: DoctorPortalPage } = await import("@/app/doctor/page");
+    const element = (await DoctorPortalPage()) as {
+      props: {
+        loadError: string | null;
+      };
+    };
+
+    expect(element.props.loadError).toBe(
+      "Unable to load your consultation queue right now. Please refresh and try again.",
+    );
+  });
 });
 
 describe("doctor order Zod schemas", () => {
@@ -1544,6 +1663,10 @@ describe("createLabOrderAction", () => {
       .mockResolvedValueOnce({
         data: { id: APPOINTMENT_ID, patient_id: PATIENT_ID, status: "completed" },
         error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { id: APPOINTMENT_ID, patient_id: PATIENT_ID, status: "cancelled" },
+        error: null,
       });
 
     const supabase = {
@@ -1592,7 +1715,128 @@ describe("createLabOrderAction", () => {
       error:
         "Orders can only be issued for scheduled or in-progress consultations.",
     });
+    expect(
+      await createLabOrderAction({
+        appointmentId: APPOINTMENT_ID,
+        testName: "Lipid Panel",
+      }),
+    ).toEqual({
+      ok: false,
+      error:
+        "Orders can only be issued for scheduled or in-progress consultations.",
+    });
     expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it("persists trimmed non-empty notes and clinicalNotes in pharmacy and lab orders", async () => {
+    const pharmacyOrder: PharmacyOrder = {
+      id: PHARMACY_ORDER_ID,
+      appointment_id: APPOINTMENT_ID,
+      patient_id: PATIENT_ID,
+      doctor_id: DOCTOR_ID,
+      status: "pending",
+      items: [
+        {
+          medicineName: "Paracetamol",
+          dosage: "500mg",
+          frequency: "TID",
+          duration: "3 days",
+        },
+      ],
+      notes: "Take with water",
+      updated_by: null,
+      created_at: "2026-12-03T01:00:00Z",
+      updated_at: "2026-12-03T01:00:00Z",
+    };
+    const labOrder: LabOrder = {
+      id: LAB_ORDER_ID,
+      appointment_id: APPOINTMENT_ID,
+      patient_id: PATIENT_ID,
+      doctor_id: DOCTOR_ID,
+      test_name: "HbA1c",
+      status: "ordered",
+      clinical_notes: "Fasting sample preferred",
+      result_notes: null,
+      report_storage_path: null,
+      report_file_name: null,
+      report_mime_type: null,
+      updated_by: null,
+      created_at: "2026-12-03T01:00:00Z",
+      updated_at: "2026-12-03T01:00:00Z",
+    };
+
+    const pharmacyInsertMock = vi.fn(() => ({
+      select: vi.fn(() => ({
+        maybeSingle: vi.fn().mockResolvedValue({ data: pharmacyOrder, error: null }),
+      })),
+    }));
+    const labInsertMock = vi.fn(() => ({
+      select: vi.fn(() => ({
+        maybeSingle: vi.fn().mockResolvedValue({ data: labOrder, error: null }),
+      })),
+    }));
+
+    const supabase = {
+      from: vi.fn((table: string) => {
+        if (table === "appointments") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: {
+                      id: APPOINTMENT_ID,
+                      patient_id: PATIENT_ID,
+                      status: "in_progress",
+                    },
+                    error: null,
+                  }),
+                })),
+              })),
+            })),
+          };
+        }
+        if (table === "pharmacy_orders") {
+          return { insert: pharmacyInsertMock };
+        }
+        if (table === "lab_orders") {
+          return { insert: labInsertMock };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+    const { createPharmacyOrderAction, createLabOrderAction } = await import(
+      "@/lib/doctor/actions"
+    );
+
+    const pharmacyRes = await createPharmacyOrderAction({
+      appointmentId: APPOINTMENT_ID,
+      items: pharmacyOrder.items,
+      notes: "  Take with water  ",
+    });
+    expect(pharmacyRes).toEqual({ ok: true, data: pharmacyOrder });
+    expect(pharmacyInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ notes: "Take with water" }),
+    );
+
+    const labRes = await createLabOrderAction({
+      appointmentId: APPOINTMENT_ID,
+      testName: "HbA1c",
+      clinicalNotes: "  Fasting sample preferred  ",
+    });
+    expect(labRes).toEqual({ ok: true, data: labOrder });
+    expect(labInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ clinical_notes: "Fasting sample preferred" }),
+    );
   });
 });
 
