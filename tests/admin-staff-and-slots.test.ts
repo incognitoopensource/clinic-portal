@@ -1170,6 +1170,64 @@ describe("admin Server Actions", () => {
     const okDelete = await deleteSlotAction({ slotId: SLOT_ID });
     expect(okDelete).toEqual({ ok: true, data: availableSlot });
   });
+
+  it("filters the staff write on the draft's expected role/status so a stale draft is rejected", async () => {
+    const adminProfile = makeProfile({ id: ADMIN_ID, role: "admin" });
+    const currentPatient = makeProfile({
+      id: DOCTOR_ID,
+      role: "patient",
+      status: "active",
+      specialty: null,
+    });
+
+    const existingMaybeSingle = vi
+      .fn()
+      .mockResolvedValue({ data: currentPatient, error: null });
+    const updatedMaybeSingle = vi.fn();
+    const updateFn = vi.fn();
+    const statusEq = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({ maybeSingle: updatedMaybeSingle }),
+    });
+    const roleEq = vi.fn().mockReturnValue({ eq: statusEq });
+    const idEq = vi.fn().mockReturnValue({ eq: roleEq });
+    updateFn.mockReturnValue({ eq: idEq });
+
+    const from = vi.fn().mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({ maybeSingle: existingMaybeSingle }),
+      }),
+      update: updateFn,
+    });
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(adminProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+    const { updateStaffProfileAction } = await import("@/lib/admin/actions");
+
+    // The draft was opened while the row was an admin; the row has since been
+    // demoted to a patient, so the expected values no longer match anything.
+    updatedMaybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    const staleResult = await updateStaffProfileAction({
+      profileId: DOCTOR_ID,
+      role: "pharmacy",
+      status: "active",
+      expectedRole: "admin",
+      expectedStatus: "active",
+      specialty: null,
+    });
+
+    expect(staleResult).toEqual({
+      ok: false,
+      error: "Staff profile changed concurrently. Please refresh and try again.",
+    });
+    expect(roleEq).toHaveBeenCalledWith("role", "admin");
+    expect(statusEq).toHaveBeenCalledWith("status", "active");
+  });
 });
 
 describe("AD-1 / AD-2 admin module boundaries", () => {
@@ -1202,5 +1260,236 @@ describe("AD-1 / AD-2 admin module boundaries", () => {
       );
       expect(pageSource).toMatch(/requireRole\(\s*\[\s*["']admin["']\s*\]\s*\)/);
     }
+  });
+});
+
+describe("admin overview metrics", () => {
+  it("maps exact head counts per bucket and only counts not-yet-started available slots", async () => {
+    const counts = [12, 2, 5, 7, 3, 4, 1];
+    const recordedFilters: string[][] = [];
+    let queryIndex = 0;
+
+    const from = vi.fn(() => ({
+      select: vi.fn((_columns: string, options: unknown) => {
+        expect(options).toEqual({ count: "exact", head: true });
+        const bucketCount = counts[queryIndex];
+        const bucketFilters: string[] = [];
+        recordedFilters.push(bucketFilters);
+        queryIndex += 1;
+        const builder = {
+          eq: (column: string, value: unknown) => {
+            bucketFilters.push(`${column}=${String(value)}`);
+            return builder;
+          },
+          neq: (column: string, value: unknown) => {
+            bucketFilters.push(`${column}!=${String(value)}`);
+            return builder;
+          },
+          gt: (column: string, value: unknown) => {
+            bucketFilters.push(`${column}>${String(value)}`);
+            return builder;
+          },
+          then: (resolve: (value: unknown) => void) =>
+            resolve({ count: bucketCount, error: null }),
+        };
+        return builder;
+      }),
+    }));
+
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+
+    const { fetchOverviewMetrics } = await import("@/lib/admin/overview");
+    const result = await fetchOverviewMetrics(new Date("2026-12-02T10:00:00Z"));
+
+    expect(result).toEqual({
+      totalProfiles: 12,
+      activeDoctors: 2,
+      activeStaff: 5,
+      totalPatients: 7,
+      availableSlots: 3,
+      bookedSlots: 4,
+      blockedSlots: 1,
+      loadError: null,
+    });
+    expect(recordedFilters).toHaveLength(7);
+    const availableFilters = recordedFilters[4] ?? [];
+    expect(availableFilters).toContain("status=available");
+    expect(
+      availableFilters.some(
+        (filter) =>
+          filter.startsWith("starts_at>") &&
+          filter.includes("2026-12-02T10:00:00.000Z"),
+      ),
+    ).toBe(true);
+    expect(recordedFilters[1]).toEqual(
+      expect.arrayContaining(["role=doctor", "status=active"]),
+    );
+    expect(recordedFilters[2]).toContain("role!=patient");
+  });
+
+  it("returns zeroed metrics plus a load error when any bucket query fails", async () => {
+    let queryIndex = 0;
+    const from = vi.fn(() => ({
+      select: vi.fn(() => {
+        const failing = queryIndex === 2;
+        queryIndex += 1;
+        const builder = {
+          eq: () => builder,
+          neq: () => builder,
+          gt: () => builder,
+          then: (resolve: (value: unknown) => void) =>
+            resolve(
+              failing
+                ? { count: null, error: { message: "boom" } }
+                : { count: 9, error: null },
+            ),
+        };
+        return builder;
+      }),
+    }));
+
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+
+    const { fetchOverviewMetrics, METRICS_LOAD_ERROR } = await import(
+      "@/lib/admin/overview"
+    );
+    const result = await fetchOverviewMetrics(new Date("2026-12-02T10:00:00Z"));
+
+    expect(result.loadError).toBe(METRICS_LOAD_ERROR);
+    expect(result.availableSlots).toBe(0);
+    expect(result.totalProfiles).toBe(0);
+  });
+});
+
+describe("staff draft merge", () => {
+  it("keeps a dirty draft, refreshes a clean row, and seeds a new profile", async () => {
+    const { mergeStaffDrafts, makeDraft, isDraftDirty } = await import(
+      "@/lib/admin/staff-drafts"
+    );
+
+    const dirtyDoctor = makeProfile({
+      id: DOCTOR_ID,
+      role: "doctor",
+      specialty: "Cardiology",
+    });
+    const cleanDoctor = makeProfile({
+      id: PATIENT_ID,
+      role: "doctor",
+      specialty: "Dermatology",
+    });
+    const newProfile = makeProfile({ id: SLOT_ID, role: "patient" });
+
+    const dirtyDraft = { ...makeDraft(dirtyDoctor), specialty: "Neurology" };
+    const cleanDraft = makeDraft(cleanDoctor);
+    expect(isDraftDirty(dirtyDraft, dirtyDoctor)).toBe(true);
+    expect(isDraftDirty(cleanDraft, cleanDoctor)).toBe(false);
+
+    const merged = mergeStaffDrafts(
+      [dirtyDoctor, cleanDoctor],
+      { [dirtyDoctor.id]: dirtyDraft, [cleanDoctor.id]: cleanDraft },
+      [
+        { ...dirtyDoctor, specialty: "Cardiology" },
+        { ...cleanDoctor, specialty: "Oncology" },
+        newProfile,
+      ],
+    );
+
+    expect(merged[dirtyDoctor.id]).toEqual(dirtyDraft);
+    expect(merged[cleanDoctor.id]).toEqual(makeDraft({
+      ...cleanDoctor,
+      specialty: "Oncology",
+    }));
+    expect(merged[newProfile.id]).toEqual(makeDraft(newProfile));
+  });
+
+  it("treats a stored specialty with padding as unchanged", async () => {
+    const { isDraftDirty, makeDraft } = await import("@/lib/admin/staff-drafts");
+    const padded = makeProfile({
+      id: DOCTOR_ID,
+      role: "doctor",
+      specialty: "  Cardiology  ",
+    });
+    expect(isDraftDirty(makeDraft(padded), padded)).toBe(false);
+  });
+});
+
+describe("admin slots page directory derivation", () => {
+  it("keeps a demoted slot owner in the directory while offering only active doctors to the form", async () => {
+    const activeDoctor = makeProfile({
+      id: DOCTOR_ID,
+      role: "doctor",
+      full_name: "Active Doctor",
+    });
+    const inactiveDoctor = makeProfile({
+      id: ADMIN_ID,
+      role: "doctor",
+      full_name: "Inactive Doctor",
+      status: "inactive",
+    });
+    const demotedOwner = makeProfile({
+      id: PATIENT_ID,
+      role: "patient",
+      full_name: "Demoted Owner",
+      specialty: null,
+    });
+
+    const slotRows = [
+      makeSlot({ id: SLOT_ID, doctor_id: DOCTOR_ID }),
+      makeSlot({
+        id: "55555555-5555-4555-8555-555555555555",
+        doctor_id: PATIENT_ID,
+      }),
+    ];
+
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn().mockResolvedValue(
+        makeProfile({ id: ADMIN_ID, role: "admin" }),
+      ),
+    }));
+
+    const from = vi.fn((table: string) => ({
+      select: vi.fn(() => {
+        const terminalResult =
+          table === "slots"
+            ? { data: slotRows, error: null }
+            : { data: [activeDoctor, inactiveDoctor], error: null };
+        const builder: Record<string, unknown> = {};
+        Object.assign(builder, {
+          gte: () => builder,
+          order: () => builder,
+          limit: () => builder,
+          eq: () => builder,
+          // The referenced-owner lookup is the only `.in` call in this page.
+          in: () =>
+            Promise.resolve({ data: [demotedOwner], error: null }),
+          then: (resolve: (value: unknown) => void) => resolve(terminalResult),
+        });
+        return builder;
+      }),
+    }));
+
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+
+    const { default: AdminSlotsPage } = await import("@/app/admin/slots/page");
+    const element = await AdminSlotsPage();
+
+    expect(element.props.loadError).toBeNull();
+    const directoryIds = (
+      element.props.doctorDirectory as Profile[]
+    ).map((profile) => profile.id);
+    expect(directoryIds).toEqual(
+      expect.arrayContaining([DOCTOR_ID, ADMIN_ID, PATIENT_ID]),
+    );
+
+    const activeIds = (element.props.activeDoctors as Profile[]).map(
+      (profile) => profile.id,
+    );
+    expect(activeIds).toEqual([DOCTOR_ID]);
   });
 });

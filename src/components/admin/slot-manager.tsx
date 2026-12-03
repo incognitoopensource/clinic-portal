@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   createDoctorSlotsAction,
@@ -25,7 +30,6 @@ interface SlotManagerProps {
   activeDoctors: Profile[];
   doctorDirectory: Profile[];
   initialSlots: Slot[];
-  defaultDate: string;
   loadError?: string | null;
 }
 
@@ -90,6 +94,43 @@ function formatDurationMinutes(startIso: string, endIso: string): number {
   return Math.round(diffMs / 60_000);
 }
 
+// Default to the viewer's own tomorrow. Deriving it on the server produced a
+// UTC date that the local-time form then read as a local calendar date.
+function getLocalTomorrowDateString(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const year = tomorrow.getFullYear();
+  const month = String(tomorrow.getMonth() + 1).padStart(2, "0");
+  const day = String(tomorrow.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Mirrors the server rules for block/unblock so a button is never offered for
+ * a request the action is guaranteed to reject: the owner must still be an
+ * active doctor, and a slot that already started cannot become available again.
+ */
+function getRowActionState(
+  slot: Slot,
+  doctor: Profile | undefined,
+  now: number = Date.now(),
+): { canToggle: boolean; toggleHint: string | null } {
+  if (!doctor || doctor.role !== "doctor" || doctor.status !== "active") {
+    return {
+      canToggle: false,
+      toggleHint:
+        "This slot's owner is no longer an active doctor. Delete the slot or reactivate the doctor.",
+    };
+  }
+  if (slot.status === "blocked" && Date.parse(slot.starts_at) <= now) {
+    return {
+      canToggle: false,
+      toggleHint: "This slot has already started and cannot be made available again.",
+    };
+  }
+  return { canToggle: true, toggleHint: null };
+}
+
 const emptySubscribe = () => () => {};
 
 function useHasMounted(): boolean {
@@ -104,7 +145,6 @@ export function SlotManager({
   activeDoctors,
   doctorDirectory,
   initialSlots,
-  defaultDate,
   loadError = null,
 }: SlotManagerProps) {
   const router = useRouter();
@@ -112,14 +152,11 @@ export function SlotManager({
 
   const [prevInitialSlots, setPrevInitialSlots] = useState<Slot[]>(initialSlots);
   const [slots, setSlots] = useState<Slot[]>(initialSlots);
-  if (initialSlots !== prevInitialSlots) {
-    setPrevInitialSlots(initialSlots);
-    setSlots(initialSlots);
-  }
   const [doctorId, setDoctorId] = useState<string>(
     activeDoctors[0]?.id ?? "",
   );
-  const [date, setDate] = useState<string>(defaultDate);
+  const [date, setDate] = useState<string>("");
+  const [isDateInitialized, setIsDateInitialized] = useState(false);
   const [mode, setMode] = useState<SlotMode>("interval");
   const [startTime, setStartTime] = useState<string>("09:00");
   const [endTime, setEndTime] = useState<string>("12:00");
@@ -140,6 +177,29 @@ export function SlotManager({
   );
   const [isCreating, startCreating] = useTransition();
 
+  // A refreshed directory can retire the selected doctor or filter; leaving a
+  // stale id in state points the form at a doctor the action rejects.
+  if (initialSlots !== prevInitialSlots) {
+    setPrevInitialSlots(initialSlots);
+    setSlots(initialSlots);
+    if (!doctorId || !activeDoctors.some((doctor) => doctor.id === doctorId)) {
+      setDoctorId(activeDoctors[0]?.id ?? "");
+    }
+    if (
+      doctorFilter !== "all" &&
+      !doctorDirectory.some((doctor) => doctor.id === doctorFilter)
+    ) {
+      setDoctorFilter("all");
+    }
+  }
+
+  // The browser's own tomorrow, computed only after hydration so the server's
+  // UTC calendar never becomes the submitted local date.
+  if (hasMounted && !isDateInitialized) {
+    setIsDateInitialized(true);
+    setDate(getLocalTomorrowDateString());
+  }
+
   const doctorMap = useMemo(() => {
     const map = new Map<string, Profile>();
     for (const doctor of doctorDirectory) {
@@ -148,37 +208,42 @@ export function SlotManager({
     return map;
   }, [doctorDirectory]);
 
+  // Chips describe the doctor/date selection but ignore the status filter, so
+  // they stay usable as facets instead of collapsing to one non-zero count.
+  const scopedSlots = useMemo(() => {
+    return slots.filter((slot) => {
+      if (doctorFilter !== "all" && slot.doctor_id !== doctorFilter) {
+        return false;
+      }
+      if (
+        dateFilter &&
+        getLocalDateKey(slot.starts_at, hasMounted) !== dateFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [slots, doctorFilter, dateFilter, hasMounted]);
+
   const statusCounts = useMemo(() => {
     const counts: Record<SlotStatus, number> = {
       available: 0,
       blocked: 0,
       booked: 0,
     };
-    for (const slot of slots) {
+    for (const slot of scopedSlots) {
       counts[slot.status] += 1;
     }
     return counts;
-  }, [slots]);
+  }, [scopedSlots]);
 
   const filteredSlots = useMemo(() => {
-    return [...slots]
+    return [...scopedSlots]
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
-      .filter((slot) => {
-        if (doctorFilter !== "all" && slot.doctor_id !== doctorFilter) {
-          return false;
-        }
-        if (statusFilter !== "all" && slot.status !== statusFilter) {
-          return false;
-        }
-        if (
-          dateFilter &&
-          getLocalDateKey(slot.starts_at, hasMounted) !== dateFilter
-        ) {
-          return false;
-        }
-        return true;
-      });
-  }, [slots, doctorFilter, statusFilter, dateFilter, hasMounted]);
+      .filter(
+        (slot) => statusFilter === "all" || slot.status === statusFilter,
+      );
+  }, [scopedSlots, statusFilter]);
 
   const previewResult = useMemo(() => {
     if (!hasMounted) {
@@ -197,6 +262,15 @@ export function SlotManager({
       timezoneOffsetMinutes: tzOffset,
     });
   }, [hasMounted, date, startTime, endTime, mode, intervalMinutes]);
+
+  // Server renders in UTC; the browser re-renders in its own zone. Naming the
+  // zone keeps the switch from silently changing what a time means.
+  const timeZoneLabel = useMemo(() => {
+    if (!hasMounted) {
+      return "UTC";
+    }
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+  }, [hasMounted]);
 
   function handleCreateSlots(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -293,6 +367,18 @@ export function SlotManager({
 
   async function handleDeleteSlot(slot: Slot) {
     setFeedback(null);
+
+    const descriptor = `${formatSlotDate(slot.starts_at, hasMounted)} at ${formatSlotTime(slot.starts_at, hasMounted)}`;
+    const doctor = doctorMap.get(slot.doctor_id);
+    const confirmed =
+      typeof window === "undefined" ||
+      window.confirm(
+        `Delete the unbooked slot for ${doctor?.full_name ?? "this doctor"} on ${descriptor}? This cannot be undone.`,
+      );
+    if (!confirmed) {
+      return;
+    }
+
     setBusySlotIds((prev) => {
       const next = new Set(prev);
       next.add(slot.id);
@@ -332,7 +418,7 @@ export function SlotManager({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-teal-700">
-              AD-5 Multi-Doctor Scheduling
+              Multi-Doctor Scheduling
             </p>
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
               Doctor Slot Management
@@ -342,15 +428,20 @@ export function SlotManager({
               for active doctors, and block, unblock, or delete unbooked slots.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {SLOT_STATUSES.map((status) => (
-              <span
-                key={status}
-                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${SLOT_STATUS_CLASSES[status]}`}
-              >
-                {SLOT_STATUS_LABELS[status]}: {statusCounts[status]}
-              </span>
-            ))}
+          <div className="flex flex-col items-start gap-1 sm:items-end">
+            <div className="flex flex-wrap gap-2">
+              {SLOT_STATUSES.map((status) => (
+                <span
+                  key={status}
+                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${SLOT_STATUS_CLASSES[status]}`}
+                >
+                  {SLOT_STATUS_LABELS[status]}: {statusCounts[status]}
+                </span>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Counts reflect the selected doctor and date.
+            </p>
           </div>
         </div>
 
@@ -564,8 +655,8 @@ export function SlotManager({
 
       {feedback ? (
         <div
-          role="status"
-          aria-live="polite"
+          role={feedback.type === "error" ? "alert" : "status"}
+          aria-live={feedback.type === "error" ? "assertive" : "polite"}
           className={`rounded-xl border px-4 py-3 text-sm ${
             feedback.type === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-900"
@@ -583,7 +674,9 @@ export function SlotManager({
               Doctor Schedule
             </h2>
             <p className="text-xs text-slate-500">
-              Showing {filteredSlots.length} of {slots.length} total slots
+              Showing {filteredSlots.length} of {slots.length} loaded slots ·
+              times shown in{" "}
+              <span suppressHydrationWarning>{timeZoneLabel}</span>
             </p>
           </div>
 
@@ -669,7 +762,9 @@ export function SlotManager({
               No slots match the selected filters
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Create new consultation slots above or reset your schedule filters.
+              {activeDoctors.length === 0
+                ? "Promote an account to the Doctor role to start creating slots, or reset your schedule filters."
+                : "Create new consultation slots above or reset your schedule filters."}
             </p>
           </div>
         ) : (
@@ -684,6 +779,7 @@ export function SlotManager({
                 );
                 const isBooked = slot.status === "booked";
                 const isRowBusy = busySlotIds.has(slot.id);
+                const { canToggle, toggleHint } = getRowActionState(slot, doctor);
 
                 return (
                   <article
@@ -737,7 +833,8 @@ export function SlotManager({
                         <>
                           <button
                             type="button"
-                            disabled={isRowBusy}
+                            disabled={isRowBusy || !canToggle}
+                            title={toggleHint ?? undefined}
                             onClick={() => handleToggleBlock(slot)}
                             className="inline-flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                           >
@@ -758,6 +855,11 @@ export function SlotManager({
                         </>
                       )}
                     </div>
+                    {!isBooked && toggleHint ? (
+                      <p className="mt-2 text-[11px] text-amber-800">
+                        {toggleHint}
+                      </p>
+                    ) : null}
                   </article>
                 );
               })}
@@ -766,13 +868,28 @@ export function SlotManager({
             {/* Desktop table layout */}
             <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <caption className="sr-only">
+                  Doctor availability slots for the current filters, times shown
+                  in{" "}
+                  <span suppressHydrationWarning>{timeZoneLabel}</span>
+                </caption>
                 <thead>
                   <tr className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="py-3 pr-4">Date &amp; Window</th>
-                    <th className="py-3 pr-4">Doctor</th>
-                    <th className="py-3 pr-4">Status</th>
-                    <th className="py-3 pr-4">Notes</th>
-                    <th className="py-3 text-right">Actions</th>
+                    <th scope="col" className="py-3 pr-4">
+                      Date &amp; Window
+                    </th>
+                    <th scope="col" className="py-3 pr-4">
+                      Doctor
+                    </th>
+                    <th scope="col" className="py-3 pr-4">
+                      Status
+                    </th>
+                    <th scope="col" className="py-3 pr-4">
+                      Notes
+                    </th>
+                    <th scope="col" className="py-3 text-right">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -784,6 +901,10 @@ export function SlotManager({
                     );
                     const isBooked = slot.status === "booked";
                     const isRowBusy = busySlotIds.has(slot.id);
+                    const { canToggle, toggleHint } = getRowActionState(
+                      slot,
+                      doctor,
+                    );
 
                     return (
                       <tr key={slot.id} className="align-middle">
@@ -837,27 +958,35 @@ export function SlotManager({
                               Booked (locked)
                             </span>
                           ) : (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isRowBusy}
-                                onClick={() => handleToggleBlock(slot)}
-                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-                              >
-                                {isRowBusy
-                                  ? "Updating..."
-                                  : slot.status === "available"
-                                    ? "Block"
-                                    : "Unblock"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isRowBusy}
-                                onClick={() => handleDeleteSlot(slot)}
-                                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
-                              >
-                                Delete
-                              </button>
+                            <div className="inline-flex flex-col items-end gap-1">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy || !canToggle}
+                                  title={toggleHint ?? undefined}
+                                  onClick={() => handleToggleBlock(slot)}
+                                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {isRowBusy
+                                    ? "Updating..."
+                                    : slot.status === "available"
+                                      ? "Block"
+                                      : "Unblock"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleDeleteSlot(slot)}
+                                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                              {toggleHint ? (
+                                <span className="max-w-xs text-[11px] text-amber-800">
+                                  {toggleHint}
+                                </span>
+                              ) : null}
                             </div>
                           )}
                         </td>

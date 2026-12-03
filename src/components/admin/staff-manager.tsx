@@ -4,6 +4,12 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { updateStaffProfileAction } from "@/lib/admin/actions";
 import {
+  isDraftDirty,
+  makeDraft,
+  mergeStaffDrafts,
+  type RowDraft,
+} from "@/lib/admin/staff-drafts";
+import {
   PROFILE_STATUSES,
   type Profile,
   type ProfileStatus,
@@ -15,12 +21,6 @@ interface StaffManagerProps {
   initialProfiles: Profile[];
   currentAdminId: string;
   loadError?: string | null;
-}
-
-interface RowDraft {
-  role: UserRole;
-  status: ProfileStatus;
-  specialty: string;
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -38,26 +38,6 @@ const ROLE_BADGE_CLASSES: Record<UserRole, string> = {
   pharmacy: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   lab: "bg-amber-50 text-amber-800 ring-amber-200",
 };
-
-function makeDraft(profile: Profile): RowDraft {
-  return {
-    role: profile.role,
-    status: profile.status,
-    specialty: profile.specialty ?? "",
-  };
-}
-
-function isDraftDirty(draft: RowDraft, profile: Profile): boolean {
-  const normalizedOriginalSpecialty =
-    profile.role === "doctor" ? (profile.specialty ?? "") : "";
-  const normalizedDraftSpecialty =
-    draft.role === "doctor" ? draft.specialty.trim() : "";
-  return (
-    draft.role !== profile.role ||
-    draft.status !== profile.status ||
-    normalizedDraftSpecialty !== normalizedOriginalSpecialty
-  );
-}
 
 export function StaffManager({
   initialProfiles,
@@ -77,26 +57,11 @@ export function StaffManager({
   });
 
   if (initialProfiles !== prevInitialProfiles) {
-    const prevProfileById = new Map(profiles.map((p) => [p.id, p]));
     setPrevInitialProfiles(initialProfiles);
     setProfiles(initialProfiles);
-    setDrafts((prevDrafts) => {
-      const nextDrafts: Record<string, RowDraft> = {};
-      for (const nextProfile of initialProfiles) {
-        const prevProfile = prevProfileById.get(nextProfile.id);
-        const prevDraft = prevDrafts[nextProfile.id];
-        if (
-          prevProfile &&
-          prevDraft &&
-          isDraftDirty(prevDraft, prevProfile)
-        ) {
-          nextDrafts[nextProfile.id] = prevDraft;
-        } else {
-          nextDrafts[nextProfile.id] = makeDraft(nextProfile);
-        }
-      }
-      return nextDrafts;
-    });
+    setDrafts((prevDrafts) =>
+      mergeStaffDrafts(profiles, prevDrafts, initialProfiles),
+    );
   }
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -167,6 +132,8 @@ export function StaffManager({
         profileId: profile.id,
         role: draft.role,
         status: draft.status,
+        expectedRole: profile.role,
+        expectedStatus: profile.status,
         specialty: draft.role === "doctor" ? draft.specialty : null,
       });
 
@@ -208,7 +175,7 @@ export function StaffManager({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-teal-700">
-              AD-1 Staff Provisioning
+              Staff Provisioning
             </p>
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
               Staff Role Management
@@ -310,8 +277,8 @@ export function StaffManager({
 
       {feedback ? (
         <div
-          role="status"
-          aria-live="polite"
+          role={feedback.type === "error" ? "alert" : "status"}
+          aria-live={feedback.type === "error" ? "assertive" : "polite"}
           className={`rounded-xl border px-4 py-3 text-sm ${
             feedback.type === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-900"

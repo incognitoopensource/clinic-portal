@@ -173,3 +173,65 @@ _None — both resolved to `patch` (2026-12-02): F1 → option (a) block until c
 - R11 — `low`, rejected: short insert returns are not a realistic failure mode for a single-statement insert.
 - R12 — `low`, rejected: the admin already sees the schedule table; enriching the message is a nicety.
 - R14 — `low`, rejected: single-mode windows are intentional; the batch cap is already enforced with a clear message.
+
+### 2026-12-02 — chunk 2
+
+**Full lens pass, chunk 2 of 3 (`src/app/admin/`, `src/components/admin/`) — 1 `decision-needed`, 19 `patch`, 0 `defer`, 12 rejected.**
+
+Lenses: `blind-hunter`, `edge-case-hunter`, `verification-gap`, `intent-alignment`. Chunk 3 (`tests/`) remains unreviewed as a standalone pass.
+
+**Decision-needed:**
+
+_None — F7 resolved to `patch` (2026-12-02): option (a), reject stale drafts via expected values._
+
+**Patch:**
+
+- [x] [Review][Patch] Stale staff drafts overwrite concurrent role changes — send `expectedRole`/`expectedStatus` and add them to the CAS filter (`src/components/admin/staff-manager.tsx:166-190`)
+- [x] [Review][Patch] Overview metrics are all-time and include expired slots (`src/app/admin/page.tsx:21-53`)
+- [x] [Review][Patch] Queries are unbounded — counts truncate at the row cap and whole tables ship to the browser (`src/app/admin/page.tsx:21-24`, `slots/page.tsx:33-42`, `staff/page.tsx:23-27`)
+- [x] [Review][Patch] Default slot date is UTC-derived but interpreted as local (`src/app/admin/slots/page.tsx:19-22`)
+- [x] [Review][Patch] `doctorId` / `doctorFilter` desync from refreshed props (`src/components/admin/slot-manager.tsx:119-121`)
+- [x] [Review][Patch] Rows failing schema validation vanish without a load error (`slots/page.tsx:47-59`, `staff/page.tsx:31-38`)
+- [x] [Review][Patch] Destructive delete has no confirmation (`src/components/admin/slot-manager.tsx:294-332`)
+- [x] [Review][Patch] No `loading.tsx` / `error.tsx` on the admin routes (`src/app/`)
+- [x] [Review][Patch] `doctorDirectory` / `activeDoctors` derivation unverified (`src/app/admin/slots/page.tsx:65-72`)
+- [x] [Review][Patch] Overview metric partition unverified (`src/app/admin/page.tsx:43-53`)
+- [x] [Review][Patch] Staff draft-merge rule unverified (`src/components/admin/staff-manager.tsx:79-100`)
+- [x] [Review][Patch] Past blocked slots offer "Unblock" (`src/components/admin/slot-manager.tsx:737-753`)
+- [x] [Review][Patch] Demoted-owner slots offer Block/Unblock (`src/components/admin/slot-manager.tsx` row actions)
+- [x] [Review][Patch] `isDraftDirty` compares an untrimmed stored specialty (`src/components/admin/staff-manager.tsx:50-60`)
+- [x] [Review][Patch] Status chips show unfiltered all-time counts (`src/components/admin/slot-manager.tsx:151-164`)
+- [x] [Review][Patch] Empty-state copy contradicts the no-doctor state (`src/components/admin/slot-manager.tsx`)
+- [x] [Review][Patch] Planning identifiers shipped in user-facing UI (`src/app/admin/page.tsx`, `slot-manager.tsx`, `staff-manager.tsx`)
+- [x] [Review][Patch] "departments" copy asserts a nonexistent concept (`src/app/admin/page.tsx`)
+- [x] [Review][Patch] Table and banner accessibility gaps (`src/components/admin/slot-manager.tsx`, `staff-manager.tsx`)
+- [x] [Review][Patch] Hydrated times shift zone with no label (`src/components/admin/slot-manager.tsx:44-83`)
+
+**Rejected:**
+
+- R22 — `low`: duplicated zero-object literals; pure refactor.
+- R24 — `low`: "held slots" vs "Blocked" wording; cosmetic.
+- R25 — `low`: client-side conflict preview is an enhancement; the DB is authoritative.
+- R26 — `low`: duplicated select constants; developer-facing only at current scale.
+- R28 — `low`: mobile/desktop duplication; both render correctly.
+- R29 — `low`: unresolvable `doctor_id` label needs a deleted profile row; rare.
+- R30 — `low`: DST straddle offset; already rejected in the chunk-1 pass.
+- R33 — `low`: admin index abandons `PortalOverview`; structural, not a defect.
+- R23 — `false`: extra aggregates are an enhancement outside the story.
+- R27 — `false`: the server message names the blocker; per-row pre-computation is not required.
+- R31 — `false`: recurring rosters are out of scope for a single-date story.
+- R32 — `false`: withholding the booked-row control is the better reading of R2-e.
+
+**Outcome (2026-12-03):** all 20 patches applied.
+
+- New `src/lib/admin/overview.ts` — exact head counts per metric; `available` bound to `starts_at > now`; shared error constant.
+- New `src/lib/admin/staff-drafts.ts` — `makeDraft` / `isDraftDirty` / `mergeStaffDrafts`, with both specialty sides trimmed.
+- `/admin` — dashboard now reads the helper, drops the "Next Story (2.2)" card, and says per-doctor rather than "departments".
+- `/admin/slots` — 30-day lookback + 500-row cap + doctor-scoped profile fetch; dropped rows and truncation set the load banner; default date computed from the viewer's local calendar after hydration.
+- `/admin/staff` — 500-row cap with `count: "exact"`, dropped-row and truncation notices.
+- `slot-manager.tsx` — prop resync for `doctorId` / `doctorFilter`, confirm dialog before delete, Block/Unblock disabled for started or non-active-doctor slots with an inline reason, status chips scoped to the doctor/date facets, empty-state copy branches on the no-doctor state, timezone named in the schedule header, `scope="col"` + `<caption>`, error banners as `role="alert"`.
+- `staff-manager.tsx` — reads the extracted helpers, sends `expectedRole` / `expectedStatus`, error banner as `role="alert"`.
+- `src/app/admin/loading.tsx` and `src/app/admin/error.tsx` cover all three admin routes.
+- Tests added: overview bucket mapping + zeroing on error, draft merge (dirty/clean/new) and padded specialty, page-level `doctorDirectory` / `activeDoctors` derivation, stale-draft CAS rejection.
+
+Verification: `typecheck` ✅, `lint` ✅, `npm test` 55 passed / 1 skipped ✅, `npm run build` ✅.

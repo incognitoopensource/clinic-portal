@@ -34,6 +34,11 @@ export const updateStaffProfileSchema = z.object({
   profileId: z.string().uuid("Select a valid staff profile."),
   role: userRoleSchema,
   status: profileStatusSchema,
+  // The values the editor loaded the row with. Supplying them lets the write
+  // reject a draft that went stale while another admin changed the row,
+  // instead of silently reverting that change.
+  expectedRole: userRoleSchema.optional(),
+  expectedStatus: profileStatusSchema.optional(),
   specialty: z
     .string()
     .trim()

@@ -68,6 +68,8 @@ function parseStaffPayload(input: FormData | UpdateStaffProfileInput): unknown {
     profileId: input.get("profileId"),
     role: input.get("role"),
     status: input.get("status"),
+    expectedRole: getOptionalFormString(input, "expectedRole"),
+    expectedStatus: getOptionalFormString(input, "expectedStatus"),
   };
   // Only forward `specialty` when the form actually submitted it, so an
   // absent field means "leave unchanged" rather than "clear it".
@@ -177,7 +179,8 @@ export async function updateStaffProfileAction(
     };
   }
 
-  const { profileId, role, status, specialty } = parsed.data;
+  const { profileId, role, status, specialty, expectedRole, expectedStatus } =
+    parsed.data;
 
   if (
     profileId.toLowerCase() === adminCheck.profile.id.toLowerCase()
@@ -278,8 +281,8 @@ export async function updateStaffProfileAction(
       .from("profiles")
       .update(updatePayload)
       .eq("id", profileId)
-      .eq("role", current.role)
-      .eq("status", current.status)
+      .eq("role", expectedRole ?? current.role)
+      .eq("status", expectedStatus ?? current.status)
       .select(PROFILE_SELECT_COLUMNS)
       .maybeSingle();
 
