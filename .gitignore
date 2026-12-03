@@ -18,3 +18,6 @@ next-env.d.ts
 
 # BMAD generated render cache (rebuilt automatically by BMAD scripts)
 _bmad/render/
+
+# Supabase CLI local state / linked-project cache (never commit)
+supabase/.temp/
