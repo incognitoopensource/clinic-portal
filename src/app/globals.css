@@ -9,4 +9,30 @@ body {
   color: #0f172a;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     sans-serif;
+  /* Long emails, file names, and clinical notes must wrap inside their card
+     instead of widening a 360px phone screen. */
+  overflow-wrap: break-word;
+}
+
+@layer utilities {
+  /* iOS Safari zooms the page when a focused form control renders below 16px.
+     `:not(...)` only raises specificity above a `.text-sm` utility (0,1,0), so
+     every current and future text control inherits this floor without needing
+     an override flag. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select:not([hidden]),
+  textarea:not([hidden]) {
+    font-size: 1rem;
+  }
+
+  /* Phone-width tap targets. Desktop staff queues keep their density. */
+  @media (max-width: 639.98px) {
+    button,
+    [role="button"],
+    input[type="submit"],
+    input[type="button"],
+    select {
+      min-height: 2.75rem;
+    }
+  }
 }

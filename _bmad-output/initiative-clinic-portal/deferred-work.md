@@ -29,3 +29,15 @@
 - source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports-plan.md`
   summary: If an order completes between the report upload and its metadata write, the rollback delete is refused by the `clinic_files_delete` policy (`status <> 'completed'`), leaving one orphaned private object.
   evidence: `src/lib/lab/actions.ts` `uploadLabReportAction` attempts `removeStoredReport` after a failed metadata write; the policy in `supabase/migrations/0003_rls_and_trigger_guards.sql` refuses deletion once completed. Closing it needs a storage-policy change (allowing a lab user to delete an object it just uploaded) and belongs to `E06`.
+
+## Deferred from: code review of story-cross-role-lifecycle-verification-suite-plan, story-verified-five-role-demo-seed-plan, story-mobile-polish-installable-shell-and-deploy-guide-plan (2026-12-03)
+
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/tickets/story-cross-role-lifecycle-verification-suite-plan.md`
+  summary: Story 6.1's AC3 credits the lifecycle suite with the lab completion gate ("cannot reach completed without results or a report"), but the transition helper allows `sample_collected → completed`; the rule is the `0008` trigger proven by E05.
+  evidence: `tests/e2e-lifecycle.test.ts:288-295` asserts the helper returns `true` and the comment defers the gate to the E05 suite. Fixing it edits a ticket file, so it needs a planning pass, not a code patch.
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/tickets/story-verified-five-role-demo-seed-plan.md`
+  summary: The plan's task list records a pure `buildDemoVisitPlan({ slotStartsAt, ... })` that does not exist; the code has five separate builders and no slot-update draft.
+  evidence: `story-verified-five-role-demo-seed-plan.md:71`; `supabase/seed.ts:100-196` has `buildDemoAppointment`, `buildDemoPharmacyOrder`, `buildDemoLabOrder`, `buildDemoVisitSlot`.
+- source_plan: `_bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/tickets/story-mobile-polish-installable-shell-and-deploy-guide-plan.md`
+  summary: The README's `supabase db push` path may reject the non-timestamped migration filenames `0001_init.sql`–`0008_*.sql`; unverified (would be medium if true).
+  evidence: `README.md:70-78`. Settled by running `supabase db push --dry-run` against a linked project or checking the CLI's `ParseMigrationFilename`. The SQL-Editor path in the same section is unaffected.

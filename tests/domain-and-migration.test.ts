@@ -21,8 +21,18 @@ import {
   userRoleSchema,
 } from "@/lib/types/domain";
 import {
+  DEMO_ACCOUNTS,
+  DEMO_VISIT,
+  buildDemoAppointment,
+  buildDemoLabOrder,
+  buildDemoPharmacyOrder,
+  buildDemoVisitSlot,
   buildSampleSlotWindows,
+  collectReadinessChecks,
   loadEnvLocalIfPresent,
+  parseSeedArgs,
+  seedDemoVisit,
+  summarizeReadiness,
 } from "../supabase/seed";
 
 const ORIGINAL_ENV = { ...process.env };
@@ -385,6 +395,417 @@ describe("seed helpers", () => {
       ends_at: "2026-12-03T09:30:00.000Z",
     });
     expect(slots[2]?.ends_at).toBe("2026-12-03T10:30:00.000Z");
+  });
+
+  it("builds one demo visit whose appointment and orders share the patient and doctor", () => {
+    const appointment = buildDemoAppointment({
+      slotId: VALID_UUID_1,
+      patientId: VALID_UUID_2,
+      doctorId: VALID_UUID_3,
+      bookedBy: VALID_UUID_2,
+    });
+
+    expect(appointment).toMatchObject({
+      slot_id: VALID_UUID_1,
+      patient_id: VALID_UUID_2,
+      doctor_id: VALID_UUID_3,
+      status: "scheduled",
+      reason_for_visit: DEMO_VISIT.reasonForVisit,
+      medical_history: DEMO_VISIT.medicalHistory,
+      doctor_observations: null,
+      booked_by: VALID_UUID_2,
+    });
+
+    const pharmacy = buildDemoPharmacyOrder({
+      appointmentId: VALID_UUID_1,
+      patientId: VALID_UUID_2,
+      doctorId: VALID_UUID_3,
+    });
+    const lab = buildDemoLabOrder({
+      appointmentId: VALID_UUID_1,
+      patientId: VALID_UUID_2,
+      doctorId: VALID_UUID_3,
+    });
+
+    for (const order of [pharmacy, lab]) {
+      expect(order.appointment_id).toBe(VALID_UUID_1);
+      expect(order.patient_id).toBe(VALID_UUID_2);
+      expect(order.doctor_id).toBe(VALID_UUID_3);
+    }
+    expect(pharmacy.status).toBe("pending");
+    expect(pharmacy.items).toEqual(
+      DEMO_VISIT.medicationItems.map((item) => ({ ...item })),
+    );
+    for (const item of pharmacy.items) {
+      expect(medicationLineItemSchema.safeParse(item).success).toBe(true);
+    }
+    expect(lab.status).toBe("ordered");
+    expect(lab.result_notes).toBeNull();
+    expect(lab.report_storage_path).toBeNull();
+  });
+
+  it("does not leak the shared demo item array between builds", () => {
+    const first = buildDemoPharmacyOrder({
+      appointmentId: VALID_UUID_1,
+      patientId: VALID_UUID_2,
+      doctorId: VALID_UUID_3,
+    });
+    first.items[0]!.dosage = "1 g";
+
+    const second = buildDemoPharmacyOrder({
+      appointmentId: VALID_UUID_1,
+      patientId: VALID_UUID_2,
+      doctorId: VALID_UUID_3,
+    });
+    expect(second.items[0]!.dosage).toBe("500 mg");
+    expect(DEMO_VISIT.medicationItems[0]!.dosage).toBe("500 mg");
+  });
+
+  it("creates a distinct future demo slot per attempt", () => {
+    const refDate = new Date("2026-12-02T15:00:00Z");
+    const first = buildDemoVisitSlot(VALID_UUID_1, VALID_UUID_2, refDate, 0);
+    const second = buildDemoVisitSlot(VALID_UUID_1, VALID_UUID_2, refDate, 1);
+
+    expect(first).toMatchObject({
+      doctor_id: VALID_UUID_1,
+      created_by: VALID_UUID_2,
+      status: "available",
+      starts_at: "2026-12-04T11:00:00.000Z",
+      ends_at: "2026-12-04T11:30:00.000Z",
+    });
+    expect(second.starts_at).toBe("2026-12-04T12:30:00.000Z");
+    expect(new Date(second.ends_at).getTime()).toBeGreaterThan(
+      new Date(second.starts_at).getTime(),
+    );
+  });
+
+  it("parses seed flags with the demo visit on by default", () => {
+    expect(parseSeedArgs([])).toEqual({ check: false, demoVisit: true });
+    expect(parseSeedArgs(["--no-demo-visit"])).toEqual({
+      check: false,
+      demoVisit: false,
+    });
+    expect(parseSeedArgs(["--check"])).toEqual({
+      check: true,
+      demoVisit: true,
+    });
+  });
+
+  it("rejects unknown seed flags instead of silently seeding", () => {
+    expect(() => parseSeedArgs(["--no-demo-vist"])).toThrow(
+      /Unknown seed option\(s\): --no-demo-vist/,
+    );
+    expect(() => parseSeedArgs(["--check", "--wipe"])).toThrow(/--wipe/);
+  });
+
+  it("summarizes readiness with a failing row per gap", () => {
+    const summary = summarizeReadiness([
+      { label: "admin account", ok: true },
+      { label: "demo lab order", ok: false, detail: "0 row(s)" },
+    ]);
+
+    expect(summary.allPassed).toBe(false);
+    expect(summary.lines).toEqual([
+      "ok   admin account",
+      "FAIL demo lab order — 0 row(s)",
+    ]);
+    expect(summarizeReadiness([{ label: "bucket", ok: true }])).toEqual({
+      allPassed: true,
+      lines: ["ok   bucket"],
+    });
+  });
+
+  it("defines the five demo roles exactly once each", () => {
+    expect(DEMO_ACCOUNTS).toHaveLength(6);
+    expect(new Set(DEMO_ACCOUNTS.map((account) => account.role))).toEqual(
+      new Set(["admin", "doctor", "pharmacy", "lab", "patient"]),
+    );
+    expect(
+      DEMO_ACCOUNTS.filter((account) => account.role === "doctor"),
+    ).toHaveLength(2);
+  });
+
+  type StubRow = Record<string, unknown>;
+
+  function stubSupabase(
+    options: {
+      resolve?: (table: string, filters: StubRow) => StubRow | null;
+      counts?: Record<string, number>;
+      rpc?: unknown;
+      bucket?: { public: boolean } | null;
+    } = {},
+  ) {
+    const inserted: Array<{ table: string; row: StubRow }> = [];
+
+    const from = (table: string) => {
+      const filters: StubRow = {};
+      let operation: "read" | "update" | "delete" = "read";
+      let patch: StubRow = {};
+
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: (column: string, value: unknown) => {
+          filters[column] = value;
+          return builder;
+        },
+        neq: () => builder,
+        gt: () => builder,
+        order: () => builder,
+        limit: () => builder,
+        insert: (row: StubRow) => {
+          inserted.push({ table, row });
+          return builder;
+        },
+        update: (next: StubRow) => {
+          operation = "update";
+          patch = next;
+          return builder;
+        },
+        delete: () => {
+          operation = "delete";
+          return builder;
+        },
+        maybeSingle: async () => {
+          const base = options.resolve?.(table, filters) ?? null;
+          return {
+            data: operation === "update" && base ? { ...base, ...patch } : base,
+            error: null,
+          };
+        },
+        single: async () => ({ data: null, error: null }),
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve({
+            data: null,
+            error: null,
+            count: options.counts?.[table] ?? 0,
+          }).then(resolve),
+      };
+
+      return builder;
+    };
+
+    return {
+      client: {
+        from,
+        rpc: async () => ({ data: options.rpc ?? null, error: null }),
+        storage: {
+          getBucket: async () => ({
+            data: options.bucket ?? null,
+            error: null,
+          }),
+        },
+      },
+      inserted,
+    };
+  }
+
+  const READY_PROFILES = new Map(
+    DEMO_ACCOUNTS.map((account) => [
+      account.email,
+      { id: `profile-${account.email}`, role: account.role, status: "active" },
+    ]),
+  );
+
+  function readinessRow(table: string, filters: StubRow): StubRow | null {
+    if (table === "profiles") {
+      return READY_PROFILES.get(String(filters.email)) ?? null;
+    }
+    if (table === "appointments") {
+      return { id: VALID_UUID_1, status: "scheduled", slot_id: VALID_UUID_2 };
+    }
+    if (table === "slots") {
+      return {
+        status: "booked",
+        starts_at: new Date(Date.now() + 86_400_000).toISOString(),
+      };
+    }
+    if (table === "pharmacy_orders") {
+      return { id: VALID_UUID_1, status: "pending", items: [{}] };
+    }
+    if (table === "lab_orders") {
+      return { id: VALID_UUID_1, status: "ordered", test_name: "CBC" };
+    }
+    return null;
+  }
+
+  it("reuses a demo visit that already has both order rows", async () => {
+    const { client, inserted } = stubSupabase({
+      resolve: (table) =>
+        ({
+          appointments: {
+            id: VALID_UUID_1,
+            doctor_id: VALID_UUID_3,
+            status: "scheduled",
+          },
+          pharmacy_orders: { id: VALID_UUID_2 },
+          lab_orders: { id: VALID_UUID_3 },
+        })[table] ?? null,
+    });
+
+    await expect(
+      seedDemoVisit(client as never, {
+        adminId: VALID_UUID_1,
+        patientId: VALID_UUID_2,
+        doctorId: VALID_UUID_1,
+      }),
+    ).resolves.toBe("reused");
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("repairs a missing order for the appointment's own doctor", async () => {
+    const { client, inserted } = stubSupabase({
+      resolve: (table) => {
+        if (table === "appointments") {
+          return {
+            id: VALID_UUID_1,
+            doctor_id: VALID_UUID_3,
+            status: "scheduled",
+          };
+        }
+        if (table === "pharmacy_orders") {
+          return null;
+        }
+        return table === "lab_orders" ? { id: VALID_UUID_2 } : null;
+      },
+    });
+
+    await expect(
+      seedDemoVisit(client as never, {
+        adminId: VALID_UUID_1,
+        patientId: VALID_UUID_2,
+        doctorId: VALID_UUID_1,
+      }),
+    ).resolves.toBe("completed");
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      table: "pharmacy_orders",
+      row: { appointment_id: VALID_UUID_1, doctor_id: VALID_UUID_3 },
+    });
+  });
+
+  it("leaves a progressed demo visit untouched instead of tripping the order guard", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { client, inserted } = stubSupabase({
+      resolve: (table) =>
+        table === "appointments"
+          ? {
+              id: VALID_UUID_1,
+              doctor_id: VALID_UUID_3,
+              status: "completed",
+            }
+          : null,
+    });
+
+    try {
+      await expect(
+        seedDemoVisit(client as never, {
+          adminId: VALID_UUID_1,
+          patientId: VALID_UUID_2,
+          doctorId: VALID_UUID_1,
+        }),
+      ).resolves.toBe("reused");
+      expect(inserted).toHaveLength(0);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("books a new demo visit through the transactional booking RPC", async () => {
+    const { client, inserted } = stubSupabase({
+      resolve: (table) => {
+        if (table === "appointments") {
+          return null;
+        }
+        return table === "slots" ? { id: VALID_UUID_1 } : null;
+      },
+      rpc: { id: VALID_UUID_2, doctor_id: VALID_UUID_3 },
+    });
+
+    await expect(
+      seedDemoVisit(client as never, {
+        adminId: VALID_UUID_1,
+        patientId: VALID_UUID_2,
+        doctorId: VALID_UUID_1,
+      }),
+    ).resolves.toBe("created");
+    expect(inserted.map((entry) => entry.table).sort()).toEqual([
+      "lab_orders",
+      "pharmacy_orders",
+    ]);
+    for (const entry of inserted) {
+      expect(entry.row).toMatchObject({
+        appointment_id: VALID_UUID_2,
+        doctor_id: VALID_UUID_3,
+      });
+    }
+  });
+
+  it("marks a project ready when accounts, slots, the visit, orders and a private bucket are present", async () => {
+    const { client } = stubSupabase({
+      resolve: readinessRow,
+      counts: { slots: 3 },
+      bucket: { public: false },
+    });
+
+    const summary = summarizeReadiness(
+      await collectReadinessChecks(client as never),
+    );
+    expect(summary.allPassed).toBe(true);
+  });
+
+  it("fails readiness for a public bucket, no future slot, a missing order, a cancelled visit or an inactive doctor", async () => {
+    const summarizeGap = async (
+      options: Parameters<typeof stubSupabase>[0],
+    ) => {
+      const { client } = stubSupabase(options);
+      return summarizeReadiness(await collectReadinessChecks(client as never));
+    };
+
+    const publicBucket = await summarizeGap({
+      resolve: readinessRow,
+      counts: { slots: 3 },
+      bucket: { public: true },
+    });
+    expect(publicBucket.allPassed).toBe(false);
+    expect(publicBucket.lines.join("\n")).toMatch(/FAIL clinic-files bucket/);
+
+    const noSlots = await summarizeGap({
+      resolve: readinessRow,
+      counts: { slots: 0 },
+      bucket: { public: false },
+    });
+    expect(noSlots.lines.join("\n")).toMatch(/FAIL future available slot/);
+
+    const missingOrder = await summarizeGap({
+      resolve: (table, filters) =>
+        table === "pharmacy_orders" ? null : readinessRow(table, filters),
+      counts: { slots: 3 },
+      bucket: { public: false },
+    });
+    expect(missingOrder.lines.join("\n")).toMatch(/FAIL demo pharmacy order/);
+
+    const cancelled = await summarizeGap({
+      resolve: (table, filters) =>
+        table === "appointments"
+          ? { id: VALID_UUID_1, status: "cancelled", slot_id: VALID_UUID_2 }
+          : readinessRow(table, filters),
+      counts: { slots: 3 },
+      bucket: { public: false },
+    });
+    expect(cancelled.lines.join("\n")).toMatch(/FAIL demo visit is not cancelled/);
+
+    const inactiveDoctor = await summarizeGap({
+      resolve: (table, filters) => {
+        if (table === "profiles" && filters.email === "doctor2@clinic.local") {
+          return { id: "profile-doctor2", role: "doctor", status: "inactive" };
+        }
+        return readinessRow(table, filters);
+      },
+      counts: { slots: 3 },
+      bucket: { public: false },
+    });
+    expect(inactiveDoctor.lines.join("\n")).toMatch(/FAIL doctor account/);
   });
 });
 

@@ -2,6 +2,9 @@
   "name": "clinic-portal",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9"
+  },
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
@@ -9,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "seed": "tsx --conditions=react-server supabase/seed.ts"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "seed": "tsx --conditions=react-server supabase/seed.ts",
+    "seed:check": "tsx --conditions=react-server supabase/seed.ts --check"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

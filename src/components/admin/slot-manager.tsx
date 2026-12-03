@@ -387,7 +387,7 @@ export function SlotManager({
             </p>
             <Link
               href="/admin/staff"
-              className="mt-3 inline-flex items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+              className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
             >
               Go to Staff Roles
             </Link>

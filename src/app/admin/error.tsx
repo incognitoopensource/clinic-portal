@@ -36,7 +36,7 @@ export default function AdminError({
         </button>
         <Link
           href="/admin"
-          className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
         >
           Back to Admin Overview
         </Link>

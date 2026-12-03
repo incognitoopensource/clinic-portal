@@ -1,0 +1,38 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Cross-role lifecycle verification suite and build-health gate"
+description = "One verification suite proves a single clinic visit moves through all five roles — booking, consultation, pharmacy delivery, and lab completion — while every role module refuses the other four, plus a `npm run verify` gate that runs typecheck, lint, tests, and a production build in order."
+verify = "`npm run verify` passes; the lifecycle suite walks one appointment from booking to delivered/completed using the real schemas and transitions; each role module refuses the other four roles before touching the database; a weakened transition or missing guard fails the suite."
+covers = ["R6"]
+after = ["5.2"]
+hitl = false
+risk = "low"
+references = ["parent — _bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/epic-verification-deploy.md, section Requirements (R6)", "architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-1–AD-6, structural seed and operations)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Verified five-role demo seed with a bookable visit"
+description = "`npm run seed` keeps provisioning the five demo accounts and future slots idempotently and now also seeds one ready-to-work demo visit — a booked appointment with history, one pending pharmacy order, and one ordered lab test — while `npm run seed:check` verifies roles, future slots, demo records, and private bucket state with a readable report and a failing exit code on any gap."
+verify = "On a fresh free-tier project `npm run seed` prints created/reused accounts, slots, and the demo visit; re-running it creates no duplicates; every portal has content on first login; `npm run seed:check` exits 0 when complete and exits 1 naming each missing account, slot, demo record, or public bucket."
+covers = ["R6"]
+after = ["5.2"]
+hitl = false
+risk = "medium"
+references = ["parent — _bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/epic-verification-deploy.md, section Requirements (R6)", "architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (structural seed and operations)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Mobile polish, installable shell, and 15-minute free-tier deploy guide"
+description = "Makes the portal work one-handed on a phone — 16px form controls with no iOS zoom, 44px touch targets, and long-token wrapping — ships a web app manifest with icons for add-to-home-screen, and adds a README that takes a developer from clone to a live Vercel + Supabase deployment at $0/mo in under 15 minutes."
+verify = "At 360px wide every portal scrolls only vertically, no form control renders below 16px, and no primary action is under 44px; /manifest.webmanifest serves 192px and 512px icons; a developer following README.md alone can apply migrations, seed, run, verify, and deploy."
+covers = ["R6"]
+after = ["5.2"]
+hitl = false
+risk = "low"
+references = ["parent — _bmad-output/initiative-clinic-portal/tickets/epic-verification-deploy/epic-verification-deploy.md, section Requirements (R6)", "prd — _bmad-output/initiative-clinic-portal/prd.md, sections OKRs (OKR-2), Epic map (E06)", "architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (structural seed and operations)"]
+refine = true
