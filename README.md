@@ -30,7 +30,7 @@ never be double-booked.
 
 ### 0. Prerequisites
 
-- Node.js 20.9 or newer and npm (the repo pins this with `engines` and `.nvmrc`)
+- Node.js 24.x and npm (the repo pins this with `engines` and `.nvmrc`)
 - A free [Supabase](https://supabase.com) account
 - A free [Vercel](https://vercel.com) account (for deployment)
 - Optional: the [Supabase CLI](https://supabase.com/docs/guides/cli) for
