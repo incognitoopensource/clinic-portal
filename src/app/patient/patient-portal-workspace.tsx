@@ -144,8 +144,8 @@ export function PatientPortalWorkspace({
     if (!selectedSlotId) {
       return null;
     }
-    return openSlots.find((slot) => slot.id === selectedSlotId) ?? null;
-  }, [openSlots, selectedSlotId]);
+    return filteredSlots.find((slot) => slot.id === selectedSlotId) ?? null;
+  }, [filteredSlots, selectedSlotId]);
 
   const sortedAppointments = useMemo(() => {
     return [...myAppointments].sort((a, b) => {
@@ -192,31 +192,39 @@ export function PatientPortalWorkspace({
 
     setFeedback(null);
     startBooking(async () => {
-      const result = await bookPatientSlotAction({
-        slotId: selectedSlot.id,
-        reasonForVisit,
-        medicalHistory,
-      });
+      try {
+        const result = await bookPatientSlotAction({
+          slotId: selectedSlot.id,
+          reasonForVisit,
+          medicalHistory,
+        });
 
-      if (!result.ok) {
-        setFeedback({ type: "error", message: result.error });
+        if (!result.ok) {
+          setFeedback({ type: "error", message: result.error });
+          router.refresh();
+          return;
+        }
+
+        const bookedDoctor = doctorMap.get(selectedSlot.doctor_id);
+        setOpenSlots((prev) =>
+          prev.filter((slot) => slot.id !== selectedSlot.id),
+        );
+        setMyAppointments((prev) => [result.data, ...prev]);
+        setSelectedSlotId(null);
+        setReasonForVisit("");
+        setMedicalHistory("");
+        setFeedback({
+          type: "success",
+          message: `Appointment booked with ${bookedDoctor?.full_name ?? "your doctor"} for ${formatSlotDate(selectedSlot.starts_at, hasMounted)} at ${formatSlotTime(selectedSlot.starts_at, hasMounted)}.`,
+        });
         router.refresh();
-        return;
+      } catch {
+        setFeedback({
+          type: "error",
+          message:
+            "Unable to book the appointment right now. Please try again.",
+        });
       }
-
-      const bookedDoctor = doctorMap.get(selectedSlot.doctor_id);
-      setOpenSlots((prev) =>
-        prev.filter((slot) => slot.id !== selectedSlot.id),
-      );
-      setMyAppointments((prev) => [result.data, ...prev]);
-      setSelectedSlotId(null);
-      setReasonForVisit("");
-      setMedicalHistory("");
-      setFeedback({
-        type: "success",
-        message: `Appointment booked with ${bookedDoctor?.full_name ?? "your doctor"} for ${formatSlotDate(selectedSlot.starts_at, hasMounted)} at ${formatSlotTime(selectedSlot.starts_at, hasMounted)}.`,
-      });
-      router.refresh();
     });
   }
 
@@ -244,6 +252,12 @@ export function PatientPortalWorkspace({
           "Appointment cancelled. The time slot has been released back to the clinic schedule.",
       });
       router.refresh();
+    } catch {
+      setFeedback({
+        type: "error",
+        message:
+          "Unable to cancel the appointment right now. Please try again.",
+      });
     } finally {
       setCancellingIds((prev) => {
         const next = new Set(prev);
@@ -538,6 +552,8 @@ export function PatientPortalWorkspace({
                         type="button"
                         onClick={() => handleSelectSlot(slot.id)}
                         disabled={isBooking}
+                        aria-pressed={isSelected}
+                        aria-label={`${isSelected ? "Selected" : "Book"} slot with ${doctor?.full_name ?? "Clinic Doctor"} on ${formatSlotDate(slot.starts_at, hasMounted)} at ${formatSlotTime(slot.starts_at, hasMounted)}`}
                         className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-1 ${
                           isSelected
                             ? "bg-teal-800 text-white"
@@ -649,6 +665,7 @@ export function PatientPortalWorkspace({
                             type="button"
                             onClick={() => handleCancelAppointment(appointment)}
                             disabled={isCancelling}
+                            aria-label={`Cancel appointment with ${doctor?.full_name ?? "Clinic Doctor"}${slot ? ` on ${formatSlotDate(slot.starts_at, hasMounted)} at ${formatSlotTime(slot.starts_at, hasMounted)}` : ""}`}
                             className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {isCancelling

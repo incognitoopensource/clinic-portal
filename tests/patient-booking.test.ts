@@ -346,4 +346,189 @@ describe("patient booking and cancellation Server Actions", () => {
       error: "Only scheduled appointments can be cancelled.",
     });
   });
+
+  it("rejects invalid inputs before touching Supabase, supports FormData, and revalidates on unexpected row payload", async () => {
+    const patientProfile = makeProfile({ id: PATIENT_ID, role: "patient" });
+    const booked = makeAppointment({
+      status: "scheduled",
+      reason_for_visit: "FormData checkup",
+      medical_history: null,
+    });
+
+    const rpc = vi.fn().mockResolvedValueOnce({ data: booked, error: null });
+    const createClient = vi.fn().mockResolvedValue({ rpc });
+    const revalidatePath = vi.fn();
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(patientProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({ createClient }));
+    vi.doMock("next/cache", () => ({ revalidatePath }));
+
+    const { bookPatientSlotAction, cancelPatientAppointmentAction } =
+      await import("@/lib/patient/actions");
+
+    await expect(
+      bookPatientSlotAction({
+        slotId: "not-a-uuid",
+        reasonForVisit: "Checkup",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "Select a valid available slot.",
+    });
+    await expect(
+      bookPatientSlotAction({
+        slotId: SLOT_ID,
+        reasonForVisit: "   ",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "Please describe your reason for visit.",
+    });
+    await expect(
+      cancelPatientAppointmentAction({ appointmentId: "not-a-uuid" }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "Select a valid appointment.",
+    });
+    expect(createClient).not.toHaveBeenCalled();
+
+    const formData = new FormData();
+    formData.set("slotId", SLOT_ID);
+    formData.set("reasonForVisit", "  FormData checkup ");
+    formData.set("medicalHistory", "  ");
+
+    await expect(bookPatientSlotAction(formData)).resolves.toEqual({
+      ok: true,
+      data: booked,
+    });
+    expect(rpc).toHaveBeenCalledWith("book_appointment_slot", {
+      p_slot_id: SLOT_ID,
+      p_patient_id: PATIENT_ID,
+      p_reason_for_visit: "FormData checkup",
+      p_medical_history: null,
+    });
+
+    rpc.mockResolvedValueOnce({ data: { bad: true }, error: null });
+    await expect(
+      bookPatientSlotAction({
+        slotId: SLOT_ID,
+        reasonForVisit: "Follow-up",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: "The created appointment returned unexpected data.",
+    });
+    expect(revalidatePath).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("PatientPortalPage server loader", () => {
+  it("loads active doctors, available future slots, patient appointments, and missingSlotIds", async () => {
+    const patientProfile = makeProfile({ id: PATIENT_ID, role: "patient" });
+    const doctorProfile = makeProfile({ id: DOCTOR_ID, role: "doctor" });
+    const openSlot = {
+      id: SLOT_ID,
+      doctor_id: DOCTOR_ID,
+      starts_at: "2026-12-10T10:00:00Z",
+      ends_at: "2026-12-10T10:30:00Z",
+      status: "available",
+      notes: null,
+      created_by: DOCTOR_ID,
+      created_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+    };
+    const bookedSlotId = "44444444-4444-4444-8444-444444444442";
+    const bookedSlot = {
+      ...openSlot,
+      id: bookedSlotId,
+      status: "booked",
+    };
+    const appointment = makeAppointment({ slot_id: bookedSlotId });
+
+    const doctorsQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [doctorProfile], error: null }),
+    };
+    const openSlotsQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      gt: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [openSlot], error: null }),
+    };
+    const referencedSlotsQuery = {
+      select: vi.fn().mockReturnThis(),
+      in: vi.fn().mockResolvedValue({ data: [bookedSlot], error: null }),
+    };
+    const appointmentsQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [appointment], error: null }),
+    };
+
+    let slotCall = 0;
+    const from = vi.fn((table: string) => {
+      if (table === "profiles") return doctorsQuery;
+      if (table === "slots") {
+        slotCall += 1;
+        return slotCall === 1 ? openSlotsQuery : referencedSlotsQuery;
+      }
+      if (table === "appointments") return appointmentsQuery;
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn().mockResolvedValue(patientProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue({ from }),
+    }));
+
+    const { default: PatientPortalPage } = await import("@/app/patient/page");
+    const element = await PatientPortalPage();
+
+    expect(appointmentsQuery.eq).toHaveBeenCalledWith("patient_id", PATIENT_ID);
+    expect(referencedSlotsQuery.in).toHaveBeenCalledWith("id", [bookedSlotId]);
+    expect(element.props.patientName).toBe(patientProfile.full_name);
+    expect(element.props.doctors).toEqual([doctorProfile]);
+    expect(element.props.availableSlots).toEqual([openSlot]);
+    expect(element.props.appointments).toEqual([appointment]);
+    expect(element.props.appointmentSlots).toHaveLength(2);
+    expect(element.props.loadError).toBeNull();
+  });
+
+  it("sets loadError when a Supabase query fails", async () => {
+    const patientProfile = makeProfile({ id: PATIENT_ID, role: "patient" });
+
+    const failingQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      gt: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi
+        .fn()
+        .mockResolvedValue({ data: null, error: { message: "db error" } }),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn().mockResolvedValue(patientProfile),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi
+        .fn()
+        .mockResolvedValue({ from: vi.fn().mockReturnValue(failingQuery) }),
+    }));
+
+    const { default: PatientPortalPage } = await import("@/app/patient/page");
+    const element = await PatientPortalPage();
+
+    expect(element.props.loadError).toBe(
+      "Unable to load your patient portal data right now. Please refresh and try again.",
+    );
+  });
 });

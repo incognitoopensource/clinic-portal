@@ -29,6 +29,8 @@ const PATIENT_LOAD_ERROR =
   "Unable to load your patient portal data right now. Please refresh and try again.";
 const ROWS_SKIPPED_ERROR =
   "Some records could not be verified and are hidden. Please refresh or contact clinic support.";
+const RECORDS_TRUNCATED_NOTICE =
+  "Showing the first batch of clinic records. Use filters to narrow your view if needed.";
 
 export default async function PatientPortalPage() {
   const profile = await requireRole(["patient"]);
@@ -39,6 +41,7 @@ export default async function PatientPortalPage() {
   const appointmentSlotsById = new Map<string, Slot>();
   let loadError: string | null = null;
   let skippedRows = 0;
+  let truncatedResults = false;
 
   try {
     const supabase = await createClient();
@@ -75,6 +78,14 @@ export default async function PatientPortalPage() {
     ) {
       loadError = PATIENT_LOAD_ERROR;
     } else {
+      if (
+        (doctorsResult.data?.length ?? 0) === DOCTOR_FETCH_LIMIT ||
+        (availableSlotsResult.data?.length ?? 0) === SLOT_FETCH_LIMIT ||
+        (appointmentsResult.data?.length ?? 0) === APPOINTMENT_FETCH_LIMIT
+      ) {
+        truncatedResults = true;
+      }
+
       for (const row of doctorsResult.data ?? []) {
         const parsed = profileSchema.safeParse(row);
         if (parsed.success) {
@@ -137,6 +148,8 @@ export default async function PatientPortalPage() {
 
   if (loadError === null && skippedRows > 0) {
     loadError = ROWS_SKIPPED_ERROR;
+  } else if (loadError === null && truncatedResults) {
+    loadError = RECORDS_TRUNCATED_NOTICE;
   }
 
   return (

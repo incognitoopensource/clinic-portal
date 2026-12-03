@@ -98,3 +98,25 @@ context:
 - `npm run typecheck` -- expected: exits 0 with no TypeScript errors
 - `npm run lint` -- expected: exits 0 with no ESLint errors
 - `npm run build` -- expected: Next.js production build succeeds
+
+## Code Review
+
+### 2026-12-03
+> **Code review complete.** 0 `decision-needed`, 7 `patch`, 0 `defer`, 7 rejected.
+
+- [x] [Review][Patch] Uncaught Server Action rejections in `PatientPortalWorkspace` leave users without error feedback [src/app/patient/patient-portal-workspace.tsx:377]
+- [x] [Review][Patch] `PatientPortalPage` server data loading, `missingSlotIds` hydration, and `loadError` handling are untested [src/app/patient/page.tsx:39]
+- [x] [Review][Patch] Action-boundary invalid-input rejection, `FormData` parsing, and `parseAppointmentRow` failure paths lack tests [src/lib/patient/actions.ts:978]
+- [x] [Review][Patch] `parseAppointmentRow` failure after DB commit skips logging and `revalidatePath("/patient")` [src/lib/patient/actions.ts:1003]
+- [x] [Review][Patch] Changing filters can hide the selected slot while keeping the booking form open [src/app/patient/patient-portal-workspace.tsx:331]
+- [x] [Review][Patch] Query truncation at 200 doctors / 500 slots / 200 appointments is silent [src/app/patient/page.tsx:30]
+- [x] [Review][Patch] Slot and Cancel buttons lack `aria-pressed` and distinguishing `aria-label` attributes [src/app/patient/patient-portal-workspace.tsx:720]
+
+#### Rejected
+- `R1` (`low`, rejected): `profiles_select_active_doctors` RLS already exposes active doctor rows to authenticated users; adding a separate doctor projection type adds unnecessary complexity.
+- `R5` (`low`, rejected): Immediate cancellation is reversible by re-booking; adding confirmation modal state adds unrequested UI complexity.
+- `R6` (`low`, rejected): `router.refresh()` immediately re-fetches server truth; optimistically restoring a cancelled slot risks showing an admin-blocked slot.
+- `R7` (`false`, rejected): `src/app/patient/page.tsx:97` already inserts every `availableSlots` item into `appointmentSlotsById` (`knownSlots`).
+- `R9` (`false`, rejected): Story 3.1 and `0006_appointment_update_guard.sql` permit `scheduled -> cancelled` without a time cutoff.
+- `R17` (`false`, rejected): `ends_at > nowIso` in `src/app/patient/page.tsx:66` matches `book_appointment_slot` in `0004_review_hardening.sql`.
+- `R18` (`false`, rejected): `pharmacy_orders`, `lab_orders`, and signed report links are explicitly out of scope of Story 3.1 (owned by Story 3.2).

@@ -143,6 +143,12 @@ export async function bookPatientSlotAction(
 
     const appointment = parseAppointmentRow(data);
     if (!appointment) {
+      logPatientActionFailure(
+        "bookSlot",
+        patientCheck.profile.id,
+        new Error("Unexpected appointment payload returned from book_appointment_slot"),
+      );
+      revalidatePath("/patient");
       return {
         ok: false,
         error: "The created appointment returned unexpected data.",
@@ -211,6 +217,12 @@ export async function cancelPatientAppointmentAction(
 
     const appointment = parseAppointmentRow(data);
     if (!appointment) {
+      logPatientActionFailure(
+        "cancelAppointment",
+        patientCheck.profile.id,
+        new Error("Unexpected appointment payload returned from cancel update"),
+      );
+      revalidatePath("/patient");
       return {
         ok: false,
         error: "The cancelled appointment returned unexpected data.",
