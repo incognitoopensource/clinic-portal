@@ -1251,6 +1251,7 @@ describe("AD-1 / AD-2 admin module boundaries", () => {
       "src/app/admin/page.tsx",
       "src/app/admin/staff/page.tsx",
       "src/app/admin/slots/page.tsx",
+      "src/app/admin/appointments/page.tsx",
     ];
 
     for (const relativePage of adminPages) {

@@ -115,3 +115,35 @@ export const slotMutationSchema = z.object({
 });
 
 export type SlotMutationInput = z.input<typeof slotMutationSchema>;
+
+// The schema has no dedicated reception-note column, so the optional note is
+// stored in `appointments.reason_for_visit` (already visible to the doctor).
+const receptionNoteSchema = z
+  .string()
+  .trim()
+  .max(500, "Reception note must be 500 characters or fewer.")
+  .nullish()
+  .transform((value) => (value && value.length > 0 ? value : null));
+
+export const assignAppointmentSchema = z.object({
+  slotId: z.string().uuid("Select an available slot."),
+  patientId: z.string().uuid("Select an active patient."),
+  note: receptionNoteSchema,
+});
+
+export type AssignAppointmentInput = z.input<typeof assignAppointmentSchema>;
+
+export const cancelAppointmentSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+});
+
+export type CancelAppointmentInput = z.input<typeof cancelAppointmentSchema>;
+
+export const rescheduleAppointmentSchema = z.object({
+  appointmentId: z.string().uuid("Select a valid appointment."),
+  slotId: z.string().uuid("Select an available slot."),
+});
+
+export type RescheduleAppointmentInput = z.input<
+  typeof rescheduleAppointmentSchema
+>;

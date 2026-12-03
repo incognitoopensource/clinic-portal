@@ -19,7 +19,8 @@ export default async function AdminPortalPage() {
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
           Manage clinic staff roles, provision multi-doctor consultation slots,
-          and monitor bookable slot capacity for every doctor.
+          coordinate patient appointments, and monitor bookable slot capacity
+          for every doctor.
         </p>
         <dl className="mt-5 grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-3">
           <div>
@@ -109,8 +110,31 @@ export default async function AdminPortalPage() {
 
       <section
         aria-label="Admin workspaces"
-        className="grid gap-4 sm:grid-cols-2"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <span className="inline-flex items-center rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
+              Active Workspace
+            </span>
+            <h2 className="mt-3 text-base font-semibold text-slate-900">
+              Appointment Coordination
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Filter clinic-wide appointments, assign patients to available
+              slots, and cancel or reschedule scheduled visits.
+            </p>
+          </div>
+          <div className="mt-5">
+            <Link
+              href="/admin/appointments"
+              className="inline-flex items-center justify-center rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-teal-800"
+            >
+              Open Appointments
+            </Link>
+          </div>
+        </div>
+
         <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
             <span className="inline-flex items-center rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200">

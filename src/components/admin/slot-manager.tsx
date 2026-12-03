@@ -1,12 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  useTransition,
-} from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   createDoctorSlotsAction,
@@ -14,11 +9,19 @@ import {
   toggleSlotBlockAction,
 } from "@/lib/admin/actions";
 import {
+  formatDurationMinutes,
+  formatSlotDate,
+  formatSlotTime,
+  getLocalDateKey,
+  getLocalTomorrowDateString,
+} from "@/lib/admin/date-display";
+import {
   SLOT_INTERVAL_OPTIONS,
   type SlotIntervalMinutes,
   type SlotMode,
 } from "@/lib/admin/schemas";
 import { generateSlotWindows } from "@/lib/admin/slots";
+import { useHasMounted } from "@/lib/admin/use-has-mounted";
 import {
   type Profile,
   SLOT_STATUSES,
@@ -45,66 +48,6 @@ const SLOT_STATUS_CLASSES: Record<SlotStatus, string> = {
   booked: "bg-indigo-50 text-indigo-800 ring-indigo-200",
 };
 
-function getLocalDateKey(isoString: string, useLocal: boolean): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  if (!useLocal) {
-    return isoString.slice(0, 10);
-  }
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatSlotDate(isoString: string, useLocal: boolean): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) {
-    return isoString;
-  }
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: useLocal ? undefined : "UTC",
-  }).format(date);
-}
-
-function formatSlotTime(isoString: string, useLocal: boolean): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) {
-    return isoString;
-  }
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-    timeZone: useLocal ? undefined : "UTC",
-  }).format(date);
-}
-
-function formatDurationMinutes(startIso: string, endIso: string): number {
-  const diffMs = Date.parse(endIso) - Date.parse(startIso);
-  if (Number.isNaN(diffMs) || diffMs <= 0) {
-    return 0;
-  }
-  return Math.round(diffMs / 60_000);
-}
-
-// Default to the viewer's own tomorrow. Deriving it on the server produced a
-// UTC date that the local-time form then read as a local calendar date.
-function getLocalTomorrowDateString(): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const year = tomorrow.getFullYear();
-  const month = String(tomorrow.getMonth() + 1).padStart(2, "0");
-  const day = String(tomorrow.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 /**
  * Mirrors the server rules for block/unblock so a button is never offered for
  * a request the action is guaranteed to reject: the owner must still be an
@@ -129,16 +72,6 @@ function getRowActionState(
     };
   }
   return { canToggle: true, toggleHint: null };
-}
-
-const emptySubscribe = () => () => {};
-
-function useHasMounted(): boolean {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
 }
 
 export function SlotManager({

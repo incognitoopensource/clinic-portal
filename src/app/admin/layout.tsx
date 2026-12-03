@@ -18,6 +18,7 @@ export default async function AdminPortalLayout({
       profile={profile}
       navItems={[
         { label: "Overview", href: "/admin" },
+        { label: "Appointments", href: "/admin/appointments" },
         { label: "Doctor Slots", href: "/admin/slots" },
         { label: "Staff Roles", href: "/admin/staff" },
       ]}

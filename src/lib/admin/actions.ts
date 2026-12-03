@@ -1,7 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { getSessionProfile } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import {
   type ActionResult,
@@ -10,6 +8,13 @@ import {
   type Slot,
   slotSchema,
 } from "@/lib/types/domain";
+import {
+  ADMIN_AUTH_ERROR,
+  logActionFailure,
+  type PostgrestLikeError,
+  revalidateAdminPaths,
+  requireAdminProfile,
+} from "@/lib/admin/guard";
 import {
   type CreateDoctorSlotsInput,
   createDoctorSlotsSchema,
@@ -28,25 +33,6 @@ const PROFILE_SELECT_COLUMNS =
 
 const SLOT_SELECT_COLUMNS =
   "id, doctor_id, starts_at, ends_at, status, notes, created_by, created_at, updated_at";
-
-const ADMIN_AUTH_ERROR = "Only active clinic admins can perform this action.";
-
-type AdminGuardResult =
-  | { ok: true; profile: Profile }
-  | { ok: false; error: string };
-
-interface PostgrestLikeError {
-  code?: string;
-  message?: string;
-}
-
-async function requireAdminProfile(): Promise<AdminGuardResult> {
-  const profile = await getSessionProfile();
-  if (!profile || profile.role !== "admin" || profile.status !== "active") {
-    return { ok: false, error: ADMIN_AUTH_ERROR };
-  }
-  return { ok: true, profile };
-}
 
 function getOptionalFormString(
   formData: FormData,
@@ -140,20 +126,6 @@ function mapProfileDbError(
       return ADMIN_AUTH_ERROR;
     default:
       return fallbackMessage;
-  }
-}
-
-function logActionFailure(
-  action: string,
-  actorId: string,
-  error: unknown,
-): void {
-  console.error(`[admin:${action}] failed`, { actorId, error });
-}
-
-function revalidateAdminPaths(paths: readonly string[]) {
-  for (const target of paths) {
-    revalidatePath(target);
   }
 }
 
