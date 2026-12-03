@@ -106,6 +106,8 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-03: Phone header regression fix — below `sm` the account block no longer renders and the portal nav is one 44px-tall swipeable row, dropping the sticky header from ~200px to ~122px at 320–414px widths (it was already ~112px in landscape). Measured at 320/360/375/390/414/430/844px with no page-level horizontal overflow.
+
 ## Review Triage Log
 
 ## Design Notes

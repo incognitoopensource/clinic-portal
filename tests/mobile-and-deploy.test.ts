@@ -60,6 +60,18 @@ describe("phone-width presentation rules are pinned as a source contract (OKR-2)
     expect(css).toMatch(/body\s*\{[^}]*overflow-wrap:\s*break-word;?/s);
   });
 
+  it("keeps the phone portal header compact instead of stacking it", () => {
+    const shell = read("src/components/portal-shell.tsx");
+    // The account block is the tallest phone row; it must not render below sm.
+    expect(shell).toContain("hidden min-w-0 text-right sm:block");
+    expect(shell).toContain("profile.full_name");
+    // One swipeable nav row plus 44px chips, not a wrapped multi-row header.
+    expect(shell).toContain("no-scrollbar");
+    expect(shell).toMatch(/min-h-11 shrink-0/);
+    expect(shell).toContain("sm:flex-wrap");
+    expect(css).toContain(".no-scrollbar");
+  });
+
   it("ships no service worker that could cache clinical pages", () => {
     expect(css).not.toContain("serviceWorker");
     expect(read("src/components/portal-shell.tsx")).not.toContain(

@@ -54,12 +54,12 @@ export function PortalShell({
   return (
     <div className="min-h-screen overflow-x-hidden bg-mint text-ink">
       <header className="sticky top-0 z-30 border-b border-navy/10 bg-white/90 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6 sm:py-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
               <Link
                 href={homePath}
-                className="flex min-w-0 items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2"
+                className="flex min-w-0 items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 sm:gap-2.5"
               >
                 <LogoMark className="h-8 w-8 shrink-0" />
                 <span className="hidden font-display text-sm font-semibold tracking-tight text-navy sm:inline">
@@ -74,14 +74,17 @@ export function PortalShell({
                 </span>
               </Link>
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${badgeClasses}`}
+                className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${badgeClasses}`}
               >
                 {roleLabel}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 text-left sm:text-right">
+            <div className="flex shrink-0 items-center gap-3">
+              {/* The account block is desktop-only: on a phone the compact
+                  header keeps the title, role, and sign-out above the fold,
+                  and each portal repeats the signed-in identity in its body. */}
+              <div className="hidden min-w-0 text-right sm:block">
                 <p className="truncate text-sm font-medium text-navy">
                   {profile.full_name}
                 </p>
@@ -94,7 +97,7 @@ export function PortalShell({
               <form action={signOutAction}>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center rounded-full border border-navy/15 bg-white px-3.5 py-1.5 text-xs font-semibold text-navy transition hover:bg-mint focus:outline-none focus:ring-2 focus:ring-teal focus:ring-offset-1"
+                  className="inline-flex items-center justify-center rounded-full border border-navy/15 bg-white px-3 py-1.5 text-xs font-semibold text-navy transition hover:bg-mint focus:outline-none focus:ring-2 focus:ring-teal focus:ring-offset-1 sm:px-3.5"
                 >
                   Sign out
                 </button>
@@ -105,13 +108,13 @@ export function PortalShell({
           {navItems.length > 0 ? (
             <nav
               aria-label="Portal navigation"
-              className="mt-3 flex flex-wrap items-center gap-2 border-t border-navy/10 pt-2.5"
+              className="no-scrollbar -mx-4 mt-2 flex items-center gap-1 overflow-x-auto overscroll-x-contain border-t border-navy/10 px-4 pt-2 sm:mx-0 sm:mt-3 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pt-2.5"
             >
               {navItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="inline-flex items-center rounded-full bg-mint px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-mint-deep hover:text-navy"
+                  className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-mint px-2.5 py-1.5 text-xs font-medium text-ink transition hover:bg-mint-deep hover:text-navy sm:min-h-0 sm:px-3"
                 >
                   {item.label}
                 </Link>

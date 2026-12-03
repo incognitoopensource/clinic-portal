@@ -49,6 +49,18 @@ section[id] {
 }
 
 @layer utilities {
+  /* A phone-width portal nav scrolls sideways in one compact row. Hiding the
+     scrollbar keeps the header short on iOS without implying the page itself
+     scrolls horizontally. */
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   /* iOS Safari zooms the page when a focused form control renders below 16px.
      `:not(...)` only raises specificity above a `.text-sm` utility (0,1,0), so
      every current and future text control inherits this floor without needing
