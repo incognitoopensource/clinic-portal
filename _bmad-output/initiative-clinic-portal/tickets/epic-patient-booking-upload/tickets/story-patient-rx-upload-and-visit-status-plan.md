@@ -100,3 +100,27 @@ context:
 - `npm run typecheck` -- expected: exits 0 with no TypeScript errors
 - `npm run lint` -- expected: exits 0 with no ESLint errors
 - `npm run build` -- expected: Next.js production build succeeds
+
+## Code Review
+
+### 2026-12-03
+> **Code review complete.** 0 `decision-needed`, 11 `patch`, 0 `defer`, 5 rejected.
+
+- [x] [Review][Patch] Infinite re-render loop when `attachments` prop is omitted [src/app/patient/patient-portal-workspace.tsx:105]
+- [x] [Review][Patch] Client-supplied MIME type trusted without magic-byte validation [src/lib/patient/actions.ts:288]
+- [x] [Review][Patch] Orphaned DB row if `appointmentAttachmentSchema.safeParse` fails after insert [src/lib/patient/actions.ts:445]
+- [x] [Review][Patch] Missing client-side file size check before Server Action upload [src/app/patient/patient-portal-workspace.tsx:355]
+- [x] [Review][Patch] Popup-blocker failure ignored when opening signed URL [src/app/patient/patient-portal-workspace.tsx:447]
+- [x] [Review][Patch] Non-patient caller rejection untested for delete and signed-URL actions [tests/patient-rx-orders.test.ts:283]
+- [x] [Review][Patch] `PatientPortalPage` error propagation untested for new queries [tests/patient-rx-orders.test.ts:468]
+- [x] [Review][Patch] Storage upload failure and DB delete failure guards untested [tests/patient-rx-orders.test.ts:207]
+- [x] [Review][Patch] Storage rollback `remove()` error not logged [src/lib/patient/actions.ts:435]
+- [x] [Review][Patch] Unsanitized `file_name` stored in `appointment_attachments` [src/lib/patient/actions.ts:421]
+- [x] [Review][Patch] Missing upload format/size hint and lab `report_file_name` label in UI [src/app/patient/patient-portal-workspace.tsx:976]
+
+#### Rejected
+- `R5` (`false`, rejected): `supabase/migrations/0004_review_hardening.sql` already enforces `status IN ('scheduled', 'in_progress')` atomically in RLS policies (`clinic_files_insert`, `clinic_files_delete`, `attachments_insert_patient`, `attachments_delete_patient`).
+- `R6` (`false`, rejected): `PatientPortalPage` already tracks `truncatedResults` at `ATTACHMENT_FETCH_LIMIT = 500`, and no per-appointment cap is specified in the story or schema.
+- `R8` (`low`, rejected): Minor internal duplication across 2–3 small functions; adding shared abstraction here is purely stylistic and not user-facing.
+- `R14` (`false`, rejected): Same as `R5`: Postgres RLS policies in `0004_review_hardening.sql` enforce `status IN ('scheduled', 'in_progress')` atomically.
+- `R19` (`false`, rejected): `deletePatientAttachmentAction` was explicitly approved in the Story 3.2 plan; live Supabase RLS/E2E is owned by `E06` and `jsdom`/`@testing-library/react` is not installed in `package.json`.

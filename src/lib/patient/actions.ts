@@ -274,9 +274,60 @@ function sanitizeFileName(rawName: string): string {
   return sanitized.length > 0 ? sanitized : "prescription";
 }
 
-function validateUploadFile(
+function matchesMagicBytes(
+  bytes: Uint8Array,
+  mimeType: ClinicFileMimeType,
+): boolean {
+  switch (mimeType) {
+    case "application/pdf":
+      return (
+        bytes.length >= 5 &&
+        bytes[0] === 0x25 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x44 &&
+        bytes[3] === 0x46 &&
+        bytes[4] === 0x2d
+      );
+    case "image/png":
+      return (
+        bytes.length >= 8 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47 &&
+        bytes[4] === 0x0d &&
+        bytes[5] === 0x0a &&
+        bytes[6] === 0x1a &&
+        bytes[7] === 0x0a
+      );
+    case "image/jpeg":
+      return (
+        bytes.length >= 3 &&
+        bytes[0] === 0xff &&
+        bytes[1] === 0xd8 &&
+        bytes[2] === 0xff
+      );
+    case "image/webp":
+      return (
+        bytes.length >= 12 &&
+        bytes[0] === 0x52 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x46 &&
+        bytes[8] === 0x57 &&
+        bytes[9] === 0x45 &&
+        bytes[10] === 0x42 &&
+        bytes[11] === 0x50
+      );
+  }
+}
+
+async function validateUploadFile(
   entry: FormDataEntryValue | null,
-): { ok: true; file: File; mimeType: ClinicFileMimeType } | { ok: false; error: string } {
+): Promise<
+  | { ok: true; file: File; mimeType: ClinicFileMimeType }
+  | { ok: false; error: string }
+> {
   if (!(entry instanceof File)) {
     return { ok: false, error: "Please select a prescription file to upload." };
   }
@@ -296,7 +347,27 @@ function validateUploadFile(
       error: "Only PDF, PNG, JPEG, and WebP files are allowed.",
     };
   }
+  const headerBytes = new Uint8Array(await entry.slice(0, 12).arrayBuffer());
+  if (!matchesMagicBytes(headerBytes, mimeParsed.data)) {
+    return {
+      ok: false,
+      error: "File contents do not match an allowed PDF, PNG, JPEG, or WebP format.",
+    };
+  }
   return { ok: true, file: entry, mimeType: mimeParsed.data };
+}
+
+async function rollbackStorageUpload(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  actorId: string,
+  storagePath: string,
+) {
+  const { error: removeError } = await supabase.storage
+    .from(CLINIC_FILES_BUCKET)
+    .remove([storagePath]);
+  if (removeError) {
+    logPatientActionFailure("uploadPrescriptionRollback", actorId, removeError);
+  }
 }
 
 function isActiveAppointmentStatus(status: unknown): boolean {
@@ -359,7 +430,7 @@ export async function uploadPatientPrescriptionAction(
     };
   }
 
-  const fileCheck = validateUploadFile(input.get("file"));
+  const fileCheck = await validateUploadFile(input.get("file"));
   if (!fileCheck.ok) {
     return fileCheck;
   }
@@ -416,7 +487,11 @@ export async function uploadPatientPrescriptionAction(
       return { ok: false, error: UPLOAD_FALLBACK_ERROR };
     }
 
-    const displayName = file.name.trim() || safeName;
+    const displayName =
+      file.name
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .trim()
+        .slice(0, 200) || safeName;
     const { data: insertedRow, error: insertError } = await supabase
       .from("appointment_attachments")
       .insert({
@@ -432,7 +507,11 @@ export async function uploadPatientPrescriptionAction(
       .single();
 
     if (insertError || !insertedRow) {
-      await supabase.storage.from(CLINIC_FILES_BUCKET).remove([storagePath]);
+      await rollbackStorageUpload(
+        supabase,
+        patientCheck.profile.id,
+        storagePath,
+      );
       logPatientActionFailure(
         "uploadPrescription",
         patientCheck.profile.id,
@@ -443,7 +522,26 @@ export async function uploadPatientPrescriptionAction(
 
     const parsedAttachment = appointmentAttachmentSchema.safeParse(insertedRow);
     if (!parsedAttachment.success) {
-      await supabase.storage.from(CLINIC_FILES_BUCKET).remove([storagePath]);
+      const insertedId = (insertedRow as { id?: unknown }).id;
+      if (typeof insertedId === "string") {
+        const { error: cleanupError } = await supabase
+          .from("appointment_attachments")
+          .delete()
+          .eq("id", insertedId)
+          .eq("patient_id", patientCheck.profile.id);
+        if (cleanupError) {
+          logPatientActionFailure(
+            "uploadPrescriptionRollback",
+            patientCheck.profile.id,
+            cleanupError,
+          );
+        }
+      }
+      await rollbackStorageUpload(
+        supabase,
+        patientCheck.profile.id,
+        storagePath,
+      );
       logPatientActionFailure(
         "uploadPrescription",
         patientCheck.profile.id,

@@ -17,16 +17,17 @@ import {
   getPatientLabReportSignedUrlAction,
   uploadPatientPrescriptionAction,
 } from "@/lib/patient/actions";
-import type {
-  Appointment,
-  AppointmentAttachment,
-  AppointmentStatus,
-  LabOrder,
-  LabOrderStatus,
-  PharmacyOrder,
-  PharmacyOrderStatus,
-  Profile,
-  Slot,
+import {
+  type Appointment,
+  type AppointmentAttachment,
+  type AppointmentStatus,
+  type LabOrder,
+  type LabOrderStatus,
+  MAX_CLINIC_FILE_BYTES,
+  type PharmacyOrder,
+  type PharmacyOrderStatus,
+  type Profile,
+  type Slot,
 } from "@/lib/types/domain";
 
 export interface PatientPortalWorkspaceProps {
@@ -96,15 +97,19 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const EMPTY_ATTACHMENTS: AppointmentAttachment[] = [];
+const EMPTY_PHARMACY_ORDERS: PharmacyOrder[] = [];
+const EMPTY_LAB_ORDERS: LabOrder[] = [];
+
 export function PatientPortalWorkspace({
   patientName,
   doctors,
   availableSlots,
   appointments,
   appointmentSlots,
-  attachments = [],
-  pharmacyOrders = [],
-  labOrders = [],
+  attachments = EMPTY_ATTACHMENTS,
+  pharmacyOrders = EMPTY_PHARMACY_ORDERS,
+  labOrders = EMPTY_LAB_ORDERS,
   loadError = null,
 }: PatientPortalWorkspaceProps) {
   const router = useRouter();
@@ -373,6 +378,22 @@ export function PatientPortalWorkspace({
     const formData = new FormData(form);
     formData.set("appointmentId", appointmentId);
 
+    const selectedFile = formData.get("file");
+    if (!(selectedFile instanceof File) || selectedFile.size <= 0) {
+      setFeedback({
+        type: "error",
+        message: "Selected file is empty. Please choose a valid prescription file.",
+      });
+      return;
+    }
+    if (selectedFile.size > MAX_CLINIC_FILE_BYTES) {
+      setFeedback({
+        type: "error",
+        message: "Prescription file must be 10 MB or smaller.",
+      });
+      return;
+    }
+
     setFeedback(null);
     setUploadingAppointmentIds((prev) => new Set(prev).add(appointmentId));
 
@@ -456,7 +477,18 @@ export function PatientPortalWorkspace({
         return;
       }
 
-      window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
+      const opened = window.open(
+        result.data.signedUrl,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      if (!opened) {
+        setFeedback({
+          type: "error",
+          message:
+            "Popup blocked by your browser. Please allow popups for this site to view the file.",
+        });
+      }
     } catch {
       setFeedback({
         type: "error",
@@ -952,24 +984,29 @@ export function PatientPortalWorkspace({
                               onSubmit={(event) =>
                                 handleUploadPrescription(event, appointment.id)
                               }
-                              className="flex flex-wrap items-center gap-2 pt-1"
+                              className="space-y-1 pt-1"
                             >
-                              <input
-                                type="file"
-                                name="file"
-                                required
-                                accept=".pdf,image/png,image/jpeg,image/webp"
-                                disabled={isUploading}
-                                aria-label={`Upload prior prescription for appointment with ${doctor?.full_name ?? "Clinic Doctor"}`}
-                                className="min-w-0 flex-1 text-xs text-slate-600 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
-                              />
-                              <button
-                                type="submit"
-                                disabled={isUploading}
-                                className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {isUploading ? "Uploading..." : "Upload Rx"}
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="file"
+                                  name="file"
+                                  required
+                                  accept=".pdf,image/png,image/jpeg,image/webp"
+                                  disabled={isUploading}
+                                  aria-label={`Upload prior prescription for appointment with ${doctor?.full_name ?? "Clinic Doctor"}`}
+                                  className="min-w-0 flex-1 text-xs text-slate-600 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={isUploading}
+                                  className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {isUploading ? "Uploading..." : "Upload Rx"}
+                                </button>
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                PDF, PNG, JPEG, or WebP up to 10 MB.
+                              </p>
                             </form>
                           ) : null}
                         </div>
@@ -1080,7 +1117,9 @@ export function PatientPortalWorkspace({
                                       >
                                         {isOpeningReport
                                           ? "Opening report..."
-                                          : "View Report"}
+                                          : order.report_file_name
+                                            ? `View Report (${order.report_file_name})`
+                                            : "View Report"}
                                       </button>
                                     </div>
                                   ) : null}
