@@ -136,6 +136,10 @@ export default async function DoctorPortalPage() {
   }
 
   if (!loadError && skippedRows > 0) {
+    console.error("[doctor:page] skipped invalid rows", {
+      doctorId: profile.id,
+      skippedRows,
+    });
     loadError = ROWS_SKIPPED_ERROR;
   }
 

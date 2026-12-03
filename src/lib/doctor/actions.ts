@@ -75,7 +75,7 @@ function parseCompleteConsultationPayload(
   return {
     appointmentId: input.get("appointmentId"),
     doctorObservations:
-      typeof rawObservations === "string" ? rawObservations : undefined,
+      rawObservations === null ? undefined : rawObservations,
   };
 }
 
@@ -190,9 +190,13 @@ export async function startConsultationAction(
       };
     }
 
+    if (!updated) {
+      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+    }
+
     const appointment = parseAppointmentRow(updated);
     if (!appointment) {
-      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+      return { ok: false, error: START_FALLBACK_ERROR };
     }
 
     revalidatePath("/doctor");
@@ -289,9 +293,13 @@ export async function saveDoctorObservationsAction(
       };
     }
 
+    if (!updated) {
+      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+    }
+
     const appointment = parseAppointmentRow(updated);
     if (!appointment) {
-      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+      return { ok: false, error: SAVE_OBSERVATIONS_FALLBACK_ERROR };
     }
 
     revalidatePath("/doctor");
@@ -393,9 +401,13 @@ export async function completeConsultationAction(
       };
     }
 
+    if (!updated) {
+      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+    }
+
     const appointment = parseAppointmentRow(updated);
     if (!appointment) {
-      return { ok: false, error: CONCURRENT_STATUS_ERROR };
+      return { ok: false, error: COMPLETE_FALLBACK_ERROR };
     }
 
     revalidatePath("/doctor");

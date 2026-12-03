@@ -85,9 +85,7 @@ export function DoctorConsultationWorkspace({
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [dateFilter, setDateFilter] = useState<string>("");
-  const [selectedId, setSelectedId] = useState<string | null>(
-    appointments[0]?.id ?? null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftsById, setDraftsById] = useState<Record<string, string>>({});
   const [actionPending, setActionPending] = useState<
     "start" | "save" | "complete" | null
@@ -201,21 +199,29 @@ export function DoctorConsultationWorkspace({
     }
     setActionPending("start");
     setFeedback(null);
-    const result = await startConsultationAction({
-      appointmentId: selectedAppointment.id,
-    });
-    setActionPending(null);
+    try {
+      const result = await startConsultationAction({
+        appointmentId: selectedAppointment.id,
+      });
 
-    if (!result.ok) {
-      setFeedback({ tone: "error", message: result.error });
-      return;
+      if (!result.ok) {
+        setFeedback({ tone: "error", message: result.error });
+        return;
+      }
+
+      setFeedback({
+        tone: "success",
+        message: "Consultation started. Status updated to In Progress.",
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        tone: "error",
+        message: "Unable to start the consultation right now. Please try again.",
+      });
+    } finally {
+      setActionPending(null);
     }
-
-    setFeedback({
-      tone: "success",
-      message: "Consultation started. Status updated to In Progress.",
-    });
-    router.refresh();
   }
 
   async function handleSaveObservations() {
@@ -224,27 +230,35 @@ export function DoctorConsultationWorkspace({
     }
     setActionPending("save");
     setFeedback(null);
-    const result = await saveDoctorObservationsAction({
-      appointmentId: selectedAppointment.id,
-      doctorObservations: observationsDraft,
-    });
-    setActionPending(null);
+    try {
+      const result = await saveDoctorObservationsAction({
+        appointmentId: selectedAppointment.id,
+        doctorObservations: observationsDraft,
+      });
 
-    if (!result.ok) {
-      setFeedback({ tone: "error", message: result.error });
-      return;
+      if (!result.ok) {
+        setFeedback({ tone: "error", message: result.error });
+        return;
+      }
+
+      setDraftsById((prev) => {
+        const next = { ...prev };
+        delete next[selectedAppointment.id];
+        return next;
+      });
+      setFeedback({
+        tone: "success",
+        message: "Clinical observations saved.",
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        tone: "error",
+        message: "Unable to save observations right now. Please try again.",
+      });
+    } finally {
+      setActionPending(null);
     }
-
-    setDraftsById((prev) => {
-      const next = { ...prev };
-      delete next[selectedAppointment.id];
-      return next;
-    });
-    setFeedback({
-      tone: "success",
-      message: "Clinical observations saved.",
-    });
-    router.refresh();
   }
 
   async function handleCompleteConsultation() {
@@ -253,41 +267,71 @@ export function DoctorConsultationWorkspace({
     }
     setActionPending("complete");
     setFeedback(null);
-    const result = await completeConsultationAction({
-      appointmentId: selectedAppointment.id,
-      doctorObservations: observationsDraft,
-    });
-    setActionPending(null);
+    try {
+      const result = await completeConsultationAction({
+        appointmentId: selectedAppointment.id,
+        doctorObservations: observationsDraft,
+      });
 
-    if (!result.ok) {
-      setFeedback({ tone: "error", message: result.error });
-      return;
+      if (!result.ok) {
+        setFeedback({ tone: "error", message: result.error });
+        return;
+      }
+
+      setDraftsById((prev) => {
+        const next = { ...prev };
+        delete next[selectedAppointment.id];
+        return next;
+      });
+      setFeedback({
+        tone: "success",
+        message: "Consultation marked as Completed.",
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        tone: "error",
+        message:
+          "Unable to complete the consultation right now. Please try again.",
+      });
+    } finally {
+      setActionPending(null);
     }
-
-    setDraftsById((prev) => {
-      const next = { ...prev };
-      delete next[selectedAppointment.id];
-      return next;
-    });
-    setFeedback({
-      tone: "success",
-      message: "Consultation marked as Completed.",
-    });
-    router.refresh();
   }
 
   async function handleOpenAttachment(attachmentId: string) {
     setOpeningAttachmentId(attachmentId);
     setFeedback(null);
-    const result = await getDoctorAttachmentSignedUrlAction({ attachmentId });
-    setOpeningAttachmentId(null);
+    try {
+      const result = await getDoctorAttachmentSignedUrlAction({ attachmentId });
 
-    if (!result.ok) {
-      setFeedback({ tone: "error", message: result.error });
-      return;
+      if (!result.ok) {
+        setFeedback({ tone: "error", message: result.error });
+        return;
+      }
+
+      const opened = window.open(
+        result.data.signedUrl,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      if (!opened) {
+        setFeedback({
+          tone: "error",
+          message:
+            "Popup blocked by your browser. Please allow popups for this site to view the prescription file.",
+        });
+      }
+    } catch {
+      setFeedback({
+        tone: "error",
+        message: "Unable to open attachment right now. Please try again.",
+      });
+    } finally {
+      setOpeningAttachmentId((current) =>
+        current === attachmentId ? null : current,
+      );
     }
-
-    window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -348,7 +392,7 @@ export function DoctorConsultationWorkspace({
 
       {feedback ? (
         <div
-          role="status"
+          role={feedback.tone === "error" ? "alert" : "status"}
           className={`rounded-xl border px-4 py-3 text-sm ${
             feedback.tone === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -368,6 +412,7 @@ export function DoctorConsultationWorkspace({
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setStatusFilter(option.value)}
                   className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                     active
@@ -440,11 +485,13 @@ export function DoctorConsultationWorkspace({
                   <li key={appointment.id}>
                     <button
                       type="button"
+                      aria-pressed={isSelected}
+                      disabled={actionPending !== null}
                       onClick={() => {
                         setSelectedId(appointment.id);
                         setFeedback(null);
                       }}
-                      className={`w-full rounded-xl border p-3.5 text-left transition ${
+                      className={`w-full rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
                         isSelected
                           ? "border-indigo-500 bg-indigo-50/50 ring-1 ring-indigo-500"
                           : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"

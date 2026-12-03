@@ -694,3 +694,429 @@ describe("completeConsultationAction", () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 });
+
+
+describe("saveDoctorObservationsAction additional coverage", () => {
+  it("saves observations on scheduled appointments, normalizes whitespace to null, and supports FormData", async () => {
+    const revalidatePath = vi.fn();
+    const inSpy = vi.fn(() => ({
+      select: vi.fn(() => ({
+        maybeSingle: vi.fn().mockResolvedValue({
+          data: makeAppointment({
+            status: "scheduled",
+            doctor_observations: null,
+          }),
+          error: null,
+        }),
+      })),
+    }));
+    const updatePayloadSpy = vi.fn(() => ({
+      eq: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          in: inSpy,
+        })),
+      })),
+    }));
+
+    const supabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: APPOINTMENT_ID, status: "scheduled" },
+                error: null,
+              }),
+            })),
+          })),
+        })),
+        update: updatePayloadSpy,
+      })),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath }));
+
+    const { saveDoctorObservationsAction } = await import(
+      "@/lib/doctor/actions"
+    );
+
+    const formData = new FormData();
+    formData.set("appointmentId", APPOINTMENT_ID);
+    formData.set("doctorObservations", "   ");
+
+    const result = await saveDoctorObservationsAction(formData);
+    expect(result.ok).toBe(true);
+    expect(updatePayloadSpy).toHaveBeenCalledWith({
+      doctor_observations: null,
+    });
+    expect(inSpy).toHaveBeenCalledWith("status", ["scheduled", "in_progress"]);
+    expect(revalidatePath).toHaveBeenCalledWith("/doctor");
+  });
+});
+
+describe("completeConsultationAction additional coverage", () => {
+  it("completes an in_progress appointment without overwriting observations when doctorObservations is omitted", async () => {
+    const revalidatePath = vi.fn();
+    const completedAppointment = makeAppointment({
+      status: "completed",
+      doctor_observations: "Existing note",
+    });
+
+    const updatePayloadSpy = vi.fn(() => ({
+      eq: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            select: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: completedAppointment,
+                error: null,
+              }),
+            })),
+          })),
+        })),
+      })),
+    }));
+
+    const supabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: APPOINTMENT_ID, status: "in_progress" },
+                error: null,
+              }),
+            })),
+          })),
+        })),
+        update: updatePayloadSpy,
+      })),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath }));
+
+    const { completeConsultationAction } = await import(
+      "@/lib/doctor/actions"
+    );
+
+    const result = await completeConsultationAction({
+      appointmentId: APPOINTMENT_ID,
+    });
+
+    expect(result).toEqual({ ok: true, data: completedAppointment });
+    expect(updatePayloadSpy).toHaveBeenCalledWith({ status: "completed" });
+    expect(revalidatePath).toHaveBeenCalledWith("/doctor");
+  });
+
+  it("rejects non-string FormData File entry for doctorObservations", async () => {
+    const createClient = vi.fn();
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({ createClient }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+    const { completeConsultationAction } = await import(
+      "@/lib/doctor/actions"
+    );
+
+    const formData = new FormData();
+    formData.set("appointmentId", APPOINTMENT_ID);
+    formData.set(
+      "doctorObservations",
+      new File(["data"], "note.txt", { type: "text/plain" }),
+    );
+
+    const result = await completeConsultationAction(formData);
+    expect(result.ok).toBe(false);
+    expect(createClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("doctor action concurrency and DB error mapping", () => {
+  it("returns CONCURRENT_STATUS_ERROR without revalidating when compare-and-set update affects 0 rows", async () => {
+    const revalidatePath = vi.fn();
+    const selectMaybeSingle = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { id: APPOINTMENT_ID, status: "scheduled" },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { id: APPOINTMENT_ID, status: "in_progress" },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { id: APPOINTMENT_ID, status: "in_progress" },
+        error: null,
+      });
+
+    const updateMaybeSingle = vi
+      .fn()
+      .mockResolvedValue({ data: null, error: null });
+
+    const supabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({ maybeSingle: selectMaybeSingle })),
+          })),
+        })),
+        update: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                select: vi.fn(() => ({ maybeSingle: updateMaybeSingle })),
+              })),
+              in: vi.fn(() => ({
+                select: vi.fn(() => ({ maybeSingle: updateMaybeSingle })),
+              })),
+            })),
+          })),
+        })),
+      })),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath }));
+
+    const {
+      startConsultationAction,
+      saveDoctorObservationsAction,
+      completeConsultationAction,
+    } = await import("@/lib/doctor/actions");
+
+    const expectedError = {
+      ok: false,
+      error: "Appointment status changed concurrently. Refresh and try again.",
+    };
+
+    expect(
+      await startConsultationAction({ appointmentId: APPOINTMENT_ID }),
+    ).toEqual(expectedError);
+    expect(
+      await saveDoctorObservationsAction({
+        appointmentId: APPOINTMENT_ID,
+        doctorObservations: "Note",
+      }),
+    ).toEqual(expectedError);
+    expect(
+      await completeConsultationAction({ appointmentId: APPOINTMENT_ID }),
+    ).toEqual(expectedError);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("maps 42501 and P0001 database errors cleanly", async () => {
+    const updateMaybeSingle = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42501", message: "permission denied" },
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "P0001", message: "Invalid appointment transition" },
+      });
+
+    const supabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: APPOINTMENT_ID, status: "scheduled" },
+                error: null,
+              }),
+            })),
+          })),
+        })),
+        update: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                select: vi.fn(() => ({ maybeSingle: updateMaybeSingle })),
+              })),
+            })),
+          })),
+        })),
+      })),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      getSessionProfile: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+    vi.doMock("next/cache", () => ({ revalidatePath: vi.fn() }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { startConsultationAction } = await import("@/lib/doctor/actions");
+
+    expect(
+      await startConsultationAction({ appointmentId: APPOINTMENT_ID }),
+    ).toEqual(DOCTOR_AUTH_ERROR);
+    expect(
+      await startConsultationAction({ appointmentId: APPOINTMENT_ID }),
+    ).toEqual({
+      ok: false,
+      error: "Invalid appointment transition",
+    });
+  });
+});
+
+describe("DoctorPortalPage", () => {
+  it("loads doctor-scoped appointments, slots, patients, and attachments", async () => {
+    const doctorProfile = makeProfile();
+    const patientProfile = makeProfile({
+      id: PATIENT_ID,
+      role: "patient",
+      full_name: "Alice Patient",
+    });
+    const appointment = makeAppointment();
+    const slot = {
+      id: SLOT_ID,
+      doctor_id: DOCTOR_ID,
+      starts_at: "2026-12-03T10:00:00Z",
+      ends_at: "2026-12-03T10:30:00Z",
+      status: "booked",
+      notes: null,
+      created_by: DOCTOR_ID,
+      created_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+    };
+    const attachment = {
+      id: ATTACHMENT_ID,
+      appointment_id: APPOINTMENT_ID,
+      patient_id: PATIENT_ID,
+      storage_path: `prescriptions/${APPOINTMENT_ID}/rx.pdf`,
+      file_name: "rx.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 1024,
+      uploaded_by: PATIENT_ID,
+      created_at: "2026-12-02T00:00:00Z",
+    };
+
+    const appointmentsEq = vi.fn(() => ({
+      order: vi.fn(() => ({
+        limit: vi.fn().mockResolvedValue({ data: [appointment], error: null }),
+      })),
+    }));
+    const slotsEq = vi.fn(() => ({
+      in: vi.fn().mockResolvedValue({ data: [slot], error: null }),
+    }));
+
+    const supabase = {
+      from: vi.fn((table: string) => {
+        if (table === "appointments") {
+          return { select: vi.fn(() => ({ eq: appointmentsEq })) };
+        }
+        if (table === "slots") {
+          return { select: vi.fn(() => ({ eq: slotsEq })) };
+        }
+        if (table === "profiles") {
+          return {
+            select: vi.fn(() => ({
+              in: vi
+                .fn()
+                .mockResolvedValue({ data: [patientProfile], error: null }),
+            })),
+          };
+        }
+        if (table === "appointment_attachments") {
+          return {
+            select: vi.fn(() => ({
+              in: vi.fn(() => ({
+                order: vi
+                  .fn()
+                  .mockResolvedValue({ data: [attachment], error: null }),
+              })),
+            })),
+          };
+        }
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+    };
+
+    const requireRole = vi.fn().mockResolvedValue(doctorProfile);
+    vi.doMock("@/lib/auth/session", () => ({ requireRole }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+
+    const { default: DoctorPortalPage } = await import("@/app/doctor/page");
+    const element = (await DoctorPortalPage()) as {
+      props: {
+        doctor: Profile;
+        appointments: Appointment[];
+        slots: unknown[];
+        patients: Profile[];
+        attachments: unknown[];
+        loadError: string | null;
+      };
+    };
+
+    expect(requireRole).toHaveBeenCalledWith(["doctor"]);
+    expect(appointmentsEq).toHaveBeenCalledWith("doctor_id", DOCTOR_ID);
+    expect(slotsEq).toHaveBeenCalledWith("doctor_id", DOCTOR_ID);
+    expect(element.props.loadError).toBeNull();
+    expect(element.props.appointments).toEqual([appointment]);
+    expect(element.props.slots).toEqual([slot]);
+    expect(element.props.patients).toEqual([patientProfile]);
+    expect(element.props.attachments).toEqual([attachment]);
+  });
+
+  it("sets loadError when appointments query fails", async () => {
+    const supabase = {
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            order: vi.fn(() => ({
+              limit: vi.fn().mockResolvedValue({
+                data: null,
+                error: { message: "db error" },
+              }),
+            })),
+          })),
+        })),
+      })),
+    };
+
+    vi.doMock("@/lib/auth/session", () => ({
+      requireRole: vi.fn().mockResolvedValue(makeProfile()),
+    }));
+    vi.doMock("@/lib/supabase/server", () => ({
+      createClient: vi.fn().mockResolvedValue(supabase),
+    }));
+
+    const { default: DoctorPortalPage } = await import("@/app/doctor/page");
+    const element = (await DoctorPortalPage()) as {
+      props: {
+        appointments: Appointment[];
+        loadError: string | null;
+      };
+    };
+
+    expect(element.props.appointments).toEqual([]);
+    expect(element.props.loadError).toBe(
+      "Unable to load your consultation queue right now. Please refresh and try again.",
+    );
+  });
+});

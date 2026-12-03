@@ -95,3 +95,31 @@ context:
 - `npm test -- tests/doctor-consultation.test.ts` -- expected: all unit tests pass
 - `npm run typecheck` -- expected: 0 TypeScript errors
 - `npm run lint` -- expected: 0 lint errors or warnings
+
+## Code Review
+
+### 2026-12-03
+> **Code review complete.** 0 `decision-needed`, 14 `patch`, 1 `defer`, 5 rejected.
+
+- [x] [Review][Patch] Add `try/finally` around `actionPending` in consultation action handlers [src/app/doctor/doctor-consultation-workspace.tsx:204]
+- [x] [Review][Patch] Add `try/finally` and ID guard around `openingAttachmentId` in `handleOpenAttachment` [src/app/doctor/doctor-consultation-workspace.tsx:285]
+- [x] [Review][Patch] Check `window.open` return value and show error feedback when popup is blocked [src/app/doctor/doctor-consultation-workspace.tsx:296]
+- [x] [Review][Patch] Disable queue switching while `actionPending !== null` to prevent cross-patient feedback leak [src/app/doctor/doctor-consultation-workspace.tsx:447]
+- [x] [Review][Patch] Add test coverage for `saveDoctorObservationsAction` on `"scheduled"` appointments [tests/doctor-consultation.test.ts:455]
+- [x] [Review][Patch] Add test coverage for `completeConsultationAction` omitting `doctorObservations` [tests/doctor-consultation.test.ts:576]
+- [x] [Review][Patch] Add test coverage for `CONCURRENT_STATUS_ERROR` compare-and-set failures [tests/doctor-consultation.test.ts:358]
+- [x] [Review][Patch] Add unit tests for `DoctorPortalPage` doctor-scoping and error handling [tests/doctor-consultation.test.ts:1]
+- [x] [Review][Patch] Add unit tests for `FormData` payloads, `mapDoctorMutationError` (`42501`/`P0001`), and whitespace-to-null normalization [tests/doctor-consultation.test.ts:1]
+- [x] [Review][Patch] Distinguish `if (!updated)` (concurrent conflict) from `parseAppointmentRow(updated)` failure in `actions.ts` [src/lib/doctor/actions.ts:172]
+- [x] [Review][Patch] Preserve non-string `FormData` entries in `parseCompleteConsultationPayload` so Zod rejects them [src/lib/doctor/actions.ts:80]
+- [x] [Review][Patch] Initialize `selectedId` from `sortedAppointments` instead of unsorted `appointments[0]` [src/app/doctor/doctor-consultation-workspace.tsx:94]
+- [x] [Review][Patch] Log `skippedRows` server-side in `DoctorPortalPage` for diagnostics [src/app/doctor/page.tsx:66]
+- [x] [Review][Patch] Use `role="alert"` for error `feedback` and `aria-pressed` on filter/queue buttons [src/app/doctor/doctor-consultation-workspace.tsx:355]
+- [x] [Review][Defer] Lock `doctor_observations` on `completed`/`cancelled` appointments in `guard_appointment_update()` [supabase/migrations/0006_appointment_coordination.sql:15] — deferred: pre-existing migration outside Story 4.1 diff
+
+#### Rejected
+- `R6` (`low`): Client-side filtering over 200-row SSR fetch — rare >200 appointments/doctor in small clinic, `truncatedNotice` warns user, server-side pagination adds complexity.
+- `R8` (`low`): Brief stale text flash before `router.refresh()` — cosmetic brief flash; keeping draft until prop updates adds state-sync complexity.
+- `R10` (`low`): No confirmation modal before `Complete Consultation` — not a bug; confirmation modal adds unrequested UI complexity.
+- `R13` (`low`): Missing full Zod parse on attachment row in `getDoctorAttachmentSignedUrlAction` — `storage_path` is already validated on upload and checked non-empty.
+- `R21` (`false`): Signed URL opens in a new tab without `download` option — browser tab natively supports both viewing and downloading.
