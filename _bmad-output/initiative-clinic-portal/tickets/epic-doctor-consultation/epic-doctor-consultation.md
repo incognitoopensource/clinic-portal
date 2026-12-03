@@ -13,6 +13,7 @@ companions:
 after:
   - epic-patient-booking-upload
 refined: true
+status: done
 risk: low
 ---
 

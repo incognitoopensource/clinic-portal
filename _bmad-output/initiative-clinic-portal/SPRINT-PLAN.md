@@ -21,7 +21,8 @@ updated: "2026-12-03"
 | **Sprint 2** | `E03` | `3.2` | [Patient uploads prior prescriptions and views order/lab updates](tickets/epic-patient-booking-upload/tickets/story-patient-rx-upload-and-visit-status.md) | `done` | `done` (`927ffbf`) | Private `clinic-files` Rx uploads, signed URLs, pharmacy/lab status views |
 | **Sprint 2** | `E04` | `4.1` | [Doctor views consultation queue, patient Rx files, and records observations](tickets/epic-doctor-consultation/tickets/story-doctor-views-consultation-queue-patient-rx-files-and-records.md) | `done` | `done` (`a1ec394`) | Doctor queue, signed-URL Rx viewer, status transitions, observations; review patches applied |
 | **Sprint 2** | `E04` | `4.2` | [Doctor issues structured pharmacy and lab orders](tickets/epic-doctor-consultation/tickets/story-doctor-issues-structured-pharmacy-and-lab-orders.md) | `done` | `done` (`347510f`) | Structured pharmacy/lab orders, signed lab report URLs, `0007_guard_order_active_appointment.sql` pushed to Supabase; review patches applied |
-| **Sprint 3** | `E05` | `—` | [Pharmacy & Lab Fulfillment Workflows](tickets/epic-pharmacy-lab-fulfillment/epic-pharmacy-lab-fulfillment.md) | `unrefined` | `—` | Refined & sliced after `E04` |
+| **Sprint 3** | `E05` | `5.1` | [Pharmacy staff fulfill medication orders](tickets/epic-pharmacy-lab-fulfillment/tickets/story-pharmacy-staff-fulfill-medication-orders.md) | `planned` | `refined` | Clinic-wide `/pharmacy` queue; `pending` → `preparing` → `delivered`; status reflected in Doctor/Patient portals |
+| **Sprint 3** | `E05` | `5.2` | [Lab staff collect samples, record results, and upload reports](tickets/epic-pharmacy-lab-fulfillment/tickets/story-lab-staff-collect-samples-record-results-and-upload-reports.md) | `planned` | `refined` | `/lab` queue; `sample_collected` → results + private report → `completed`; `0008` guard trigger; signed-URL report |
 | **Sprint 3** | `E06` | `—` | [Verification, Seed Tooling & Free-Tier Deployment](tickets/epic-verification-deploy/epic-verification-deploy.md) | `unrefined` | `—` | Refined & sliced after `E05` |
 
 ---
@@ -42,6 +43,9 @@ updated: "2026-12-03"
   - [x] `4.1` Doctor views consultation queue, patient Rx files, and records observations — *done (`a1ec394`)*
   - [x] `4.2` Doctor issues structured pharmacy and lab orders — *done (`347510f`, review patches applied & `0007` pushed to Supabase)*
 
-## Sprint 3 — Pharmacy, Lab Fulfillment & Free-Tier Deploy (`E05` + `E06`) — *Planned*
+## Sprint 3 — Pharmacy, Lab Fulfillment & Free-Tier Deploy (`E05` + `E06`) — *In Progress (E05 refined, 2 stories ready)*
 - **Goal:** Pharmacy and Lab complete their order queues (including PDF/image lab report uploads visible to Doctor & Patient), full E2E verification passes, and the prototype is ready to deploy on Vercel + Supabase Free Tier (`$0/mo`).
-- **Epics:** `epic-pharmacy-lab-fulfillment`, `epic-verification-deploy` *(to be refined & sliced right after `E04` review)*.
+- **Epics:** `epic-pharmacy-lab-fulfillment` *(refined & sliced into `5.1`/`5.2`, buildable in parallel)*, `epic-verification-deploy` *(unrefined — refine & slice after `E05`)*.
+- **Progress:**
+  - [ ] `5.1` Pharmacy staff fulfill medication orders — *ready to start*
+  - [ ] `5.2` Lab staff collect samples, record results, and upload reports — *ready to start*

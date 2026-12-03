@@ -1,0 +1,29 @@
+# Sprint 3 Stories for E05: Pharmacy & Lab Fulfillment Workflows
+# Both entries depend only on E04 Story 4.2 (doctor-issued orders) and touch
+# separate routes/libs, so they can be built in parallel.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Pharmacy staff fulfill medication orders"
+description = "Pharmacy staff work the clinic-wide medication queue in /pharmacy and advance each order from pending to preparing to delivered, with the patient, medicine line items, and notes in view. Doctor and patient portals read the order as delivered (the pharmacy half of R3)."
+verify = "As pharmacy, a pending order moves to preparing and then delivered; as that patient and doctor, the same order reads delivered after refresh; skipping a step or reversing one is refused; each transition stamps updated_by as the acting pharmacy user and a fresh updated_at."
+covers = ["R1", "R3", "R4"]
+after = ["4.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-4, AD-6)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Lab staff collect samples, record results, and upload reports"
+description = "Lab staff work the clinic-wide test queue in /lab, mark sample collection, record result notes, attach a PDF or image report to private storage, and complete the order. Doctor and patient portals show the results and open the report through a signed URL (the lab half of R3)."
+verify = "As lab, an ordered test moves to sample_collected, takes result notes and a PDF, and completes; that patient and doctor read the notes and open the report by signed URL; completing with no notes and no report is refused; each transition stamps updated_by as the acting lab user and a fresh updated_at."
+covers = ["R2", "R3", "R4"]
+after = ["4.2"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-clinic-portal/arch-spine.md (AD-2, AD-4, AD-6)"]
+refine = true
