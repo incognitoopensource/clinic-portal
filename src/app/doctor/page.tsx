@@ -6,6 +6,10 @@ import {
   type AppointmentAttachment,
   appointmentAttachmentSchema,
   appointmentSchema,
+  type LabOrder,
+  labOrderSchema,
+  type PharmacyOrder,
+  pharmacyOrderSchema,
   type Profile,
   profileSchema,
   type Slot,
@@ -22,6 +26,10 @@ const APPOINTMENT_SELECT_COLUMNS =
   "id, slot_id, patient_id, doctor_id, status, reason_for_visit, medical_history, doctor_observations, booked_by, created_at, updated_at";
 const ATTACHMENT_SELECT_COLUMNS =
   "id, appointment_id, patient_id, storage_path, file_name, mime_type, size_bytes, uploaded_by, created_at";
+const PHARMACY_ORDER_SELECT_COLUMNS =
+  "id, appointment_id, patient_id, doctor_id, status, items, notes, updated_by, created_at, updated_at";
+const LAB_ORDER_SELECT_COLUMNS =
+  "id, appointment_id, patient_id, doctor_id, test_name, status, clinical_notes, result_notes, report_storage_path, report_file_name, report_mime_type, updated_by, created_at, updated_at";
 
 const APPOINTMENT_FETCH_LIMIT = 200;
 
@@ -39,6 +47,8 @@ export default async function DoctorPortalPage() {
   const slots: Slot[] = [];
   const patients: Profile[] = [];
   const attachments: AppointmentAttachment[] = [];
+  const pharmacyOrders: PharmacyOrder[] = [];
+  const labOrders: LabOrder[] = [];
 
   let loadError: string | null = null;
   let skippedRows = 0;
@@ -77,28 +87,47 @@ export default async function DoctorPortalPage() {
         );
         const appointmentIds = appointments.map((a) => a.id);
 
-        const [slotsResult, patientsResult, attachmentsResult] =
-          await Promise.all([
-            supabase
-              .from("slots")
-              .select(SLOT_SELECT_COLUMNS)
-              .eq("doctor_id", profile.id)
-              .in("id", slotIds),
-            supabase
-              .from("profiles")
-              .select(PROFILE_SELECT_COLUMNS)
-              .in("id", patientIds),
-            supabase
-              .from("appointment_attachments")
-              .select(ATTACHMENT_SELECT_COLUMNS)
-              .in("appointment_id", appointmentIds)
-              .order("created_at", { ascending: false }),
-          ]);
+        const [
+          slotsResult,
+          patientsResult,
+          attachmentsResult,
+          pharmacyOrdersResult,
+          labOrdersResult,
+        ] = await Promise.all([
+          supabase
+            .from("slots")
+            .select(SLOT_SELECT_COLUMNS)
+            .eq("doctor_id", profile.id)
+            .in("id", slotIds),
+          supabase
+            .from("profiles")
+            .select(PROFILE_SELECT_COLUMNS)
+            .in("id", patientIds),
+          supabase
+            .from("appointment_attachments")
+            .select(ATTACHMENT_SELECT_COLUMNS)
+            .in("appointment_id", appointmentIds)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("pharmacy_orders")
+            .select(PHARMACY_ORDER_SELECT_COLUMNS)
+            .eq("doctor_id", profile.id)
+            .in("appointment_id", appointmentIds)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("lab_orders")
+            .select(LAB_ORDER_SELECT_COLUMNS)
+            .eq("doctor_id", profile.id)
+            .in("appointment_id", appointmentIds)
+            .order("created_at", { ascending: false }),
+        ]);
 
         if (
           slotsResult.error ||
           patientsResult.error ||
-          attachmentsResult.error
+          attachmentsResult.error ||
+          pharmacyOrdersResult.error ||
+          labOrdersResult.error
         ) {
           loadError = DOCTOR_LOAD_ERROR;
         } else {
@@ -128,6 +157,24 @@ export default async function DoctorPortalPage() {
               skippedRows += 1;
             }
           }
+
+          for (const row of pharmacyOrdersResult.data ?? []) {
+            const parsed = pharmacyOrderSchema.safeParse(row);
+            if (parsed.success) {
+              pharmacyOrders.push(parsed.data);
+            } else {
+              skippedRows += 1;
+            }
+          }
+
+          for (const row of labOrdersResult.data ?? []) {
+            const parsed = labOrderSchema.safeParse(row);
+            if (parsed.success) {
+              labOrders.push(parsed.data);
+            } else {
+              skippedRows += 1;
+            }
+          }
         }
       }
     }
@@ -150,6 +197,8 @@ export default async function DoctorPortalPage() {
       slots={slots}
       patients={patients}
       attachments={attachments}
+      pharmacyOrders={pharmacyOrders}
+      labOrders={labOrders}
       loadError={loadError}
       truncatedNotice={truncatedResults ? RECORDS_TRUNCATED_NOTICE : null}
     />

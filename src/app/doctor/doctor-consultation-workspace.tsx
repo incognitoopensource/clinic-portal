@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { DoctorOrdersPanel } from "@/app/doctor/doctor-orders-panel";
 import {
   formatDurationMinutes,
   formatSlotDate,
@@ -20,6 +21,8 @@ import type {
   Appointment,
   AppointmentAttachment,
   AppointmentStatus,
+  LabOrder,
+  PharmacyOrder,
   Profile,
   Slot,
 } from "@/lib/types/domain";
@@ -30,6 +33,8 @@ interface DoctorConsultationWorkspaceProps {
   slots: Slot[];
   patients: Profile[];
   attachments: AppointmentAttachment[];
+  pharmacyOrders: PharmacyOrder[];
+  labOrders: LabOrder[];
   loadError: string | null;
   truncatedNotice: string | null;
 }
@@ -77,6 +82,8 @@ export function DoctorConsultationWorkspace({
   slots,
   patients,
   attachments,
+  pharmacyOrders,
+  labOrders,
   loadError,
   truncatedNotice,
 }: DoctorConsultationWorkspaceProps) {
@@ -115,6 +122,26 @@ export function DoctorConsultationWorkspace({
     }
     return grouped;
   }, [attachments]);
+
+  const pharmacyOrdersByAppointmentId = useMemo(() => {
+    const grouped = new Map<string, PharmacyOrder[]>();
+    for (const order of pharmacyOrders) {
+      const existing = grouped.get(order.appointment_id) ?? [];
+      existing.push(order);
+      grouped.set(order.appointment_id, existing);
+    }
+    return grouped;
+  }, [pharmacyOrders]);
+
+  const labOrdersByAppointmentId = useMemo(() => {
+    const grouped = new Map<string, LabOrder[]>();
+    for (const order of labOrders) {
+      const existing = grouped.get(order.appointment_id) ?? [];
+      existing.push(order);
+      grouped.set(order.appointment_id, existing);
+    }
+    return grouped;
+  }, [labOrders]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<AppointmentStatus, number> = {
@@ -183,6 +210,12 @@ export function DoctorConsultationWorkspace({
     : null;
   const selectedAttachments = selectedAppointment
     ? attachmentsByAppointmentId.get(selectedAppointment.id) ?? []
+    : [];
+  const selectedPharmacyOrders = selectedAppointment
+    ? pharmacyOrdersByAppointmentId.get(selectedAppointment.id) ?? []
+    : [];
+  const selectedLabOrders = selectedAppointment
+    ? labOrdersByAppointmentId.get(selectedAppointment.id) ?? []
     : [];
 
   const isObservationEditable =
@@ -724,6 +757,16 @@ export function DoctorConsultationWorkspace({
                   ) : null}
                 </div>
               </div>
+
+              <DoctorOrdersPanel
+                key={selectedAppointment.id}
+                appointmentId={selectedAppointment.id}
+                isActiveAppointment={Boolean(isObservationEditable)}
+                pharmacyOrders={selectedPharmacyOrders}
+                labOrders={selectedLabOrders}
+                onFeedback={setFeedback}
+                onOrderCreated={() => router.refresh()}
+              />
             </div>
           )}
         </section>
